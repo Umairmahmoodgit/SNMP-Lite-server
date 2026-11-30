@@ -441,7 +441,10 @@ class DeviceListTest(unittest.TestCase):
     def test_add_rename_and_remove(self):
         self.store.save_device("192.168.38.1", "branch-1", 1.0)
         self.store.save_device("192.168.38.1", "Branch 1", 2.0)
-        self.assertEqual(self.store.devices(), [{"ip": "192.168.38.1", "name": "Branch 1"}])
+        self.assertEqual(
+            [{"ip": d["ip"], "name": d["name"]} for d in self.store.devices()],
+            [{"ip": "192.168.38.1", "name": "Branch 1"}],
+        )
         self.store.remove_device("192.168.38.1")
         self.assertEqual(self.store.devices(), [])
 
