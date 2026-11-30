@@ -258,6 +258,7 @@
     <div class="header-right">
       <button class="btn primary sm" id="btn-open-wizard">+ Setup Wizard</button>
       <button class="btn sm" id="btn-refresh-all">Refresh</button>
+      <button class="btn sm" id="btn-open-account">Account</button>
       <span id="hdr-user" class="muted"></span>
       <button class="btn sm hidden" id="btn-logout">Logout</button>
     </div>
@@ -270,6 +271,7 @@
     <button data-tab="inspector">Device Inspector</button>
     <button data-tab="wizard">Setup Wizard</button>
     <button data-tab="mib">MIB Guide</button>
+    <button data-tab="account">Account</button>
   </nav>
 
   <main>
@@ -521,6 +523,37 @@
         <div id="mib-guide-out" class="table-wrap"></div>
       </div>
     </section>
+
+    <!-- TAB: ACCOUNT -->
+    <section id="tab-account" class="tab-panel hidden">
+      <div class="card" style="max-width:480px;">
+        <div class="card-header">
+          <h2>Account &amp; Login Security</h2>
+          <span id="acc-badge" class="pill">Checking...</span>
+        </div>
+        <p class="muted" id="acc-desc" style="margin-top:0;"></p>
+        <form id="account-form">
+          <div style="margin-bottom:12px;">
+            <label for="acc-username">Username</label>
+            <input id="acc-username" type="text" value="Admin" required>
+          </div>
+          <div id="acc-current-wrap" class="hidden" style="margin-bottom:12px;">
+            <label for="acc-current">Current Password</label>
+            <input id="acc-current" type="password" autocomplete="current-password">
+          </div>
+          <div style="margin-bottom:12px;">
+            <label for="acc-new">New Password (min 6 characters)</label>
+            <input id="acc-new" type="password" autocomplete="new-password" minlength="6" required>
+          </div>
+          <div style="margin-bottom:14px;">
+            <label for="acc-confirm">Confirm New Password</label>
+            <input id="acc-confirm" type="password" autocomplete="new-password" minlength="6" required>
+          </div>
+          <div id="acc-status"></div>
+          <button type="submit" class="btn primary">Save Username &amp; Password</button>
+        </form>
+      </div>
+    </section>
   </main>
 </div>
 
@@ -582,7 +615,7 @@
   function showApp(user, authRequired) {
     $("login-view").classList.add("hidden");
     $("app-view").classList.remove("hidden");
-    $("hdr-user").textContent = user ? `Signed in as ${user}` : "";
+    $("hdr-user").textContent = authRequired ? `Signed in as ${user}` : "Auth not set";
     $("btn-logout").classList.toggle("hidden", !authRequired);
   }
 
@@ -622,12 +655,14 @@
     if (tab === "mib") loadMibGuide();
     if (tab === "wizard") { loadMibStatus(); loadGlobalSnmp(); }
     if (tab === "inspector") refreshEngines();
+    if (tab === "account") loadAccount();
   }
 
   document.querySelectorAll("#main-tabs button").forEach((b) => {
     b.addEventListener("click", () => switchTab(b.dataset.tab));
   });
   $("btn-open-wizard").addEventListener("click", () => { switchTab("wizard"); goWizardStep(1); });
+  $("btn-open-account").addEventListener("click", () => switchTab("account"));
   $("btn-refresh-all").addEventListener("click", () => refreshAll());
 
   // --- Dashboard (Infra + Operational) ---
@@ -1044,6 +1079,48 @@
     ], filtered.slice(0, 300), "No matching MIB entries.");
   }
   $("mib-search").addEventListener("input", renderMibGuide);
+
+  // --- Account ---
+  async function loadAccount() {
+    const data = await api("/api/account");
+    $("acc-username").value = data.username || "Admin";
+    $("acc-badge").textContent = data.auth_enabled ? "Login Enabled" : "Not Configured";
+    $("acc-badge").className = `pill ${data.auth_enabled ? "ok" : "warn"}`;
+    $("acc-desc").textContent = data.auth_enabled
+      ? "Update your username or password below. Current password is required to make changes."
+      : "No login password is set yet. Choose a username and password below to protect the web UI.";
+    $("acc-current-wrap").classList.toggle("hidden", !data.auth_enabled);
+    $("acc-current").required = !!data.auth_enabled;
+    $("acc-current").value = "";
+    $("acc-new").value = "";
+    $("acc-confirm").value = "";
+  }
+
+  $("account-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const statusEl = $("acc-status");
+    const newPw = $("acc-new").value;
+    if (newPw !== $("acc-confirm").value) {
+      statusEl.innerHTML = `<div class="notice bad">New passwords do not match.</div>`;
+      return;
+    }
+    try {
+      const res = await api("/api/account", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: $("acc-username").value.trim(),
+          current_password: $("acc-current").value,
+          new_password: newPw,
+        }),
+      });
+      showApp(res.username, true);
+      await loadAccount();
+      statusEl.innerHTML = `<div class="notice ok">Saved! Future visits will require signing in as <strong>${esc(res.username)}</strong>.</div>`;
+    } catch (err) {
+      statusEl.innerHTML = `<div class="notice bad">${esc(err.message)}</div>`;
+    }
+  });
 
   async function refreshAll() {
     await refreshDashboard();

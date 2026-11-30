@@ -430,5 +430,78 @@ class RevampWorkflowTests(unittest.TestCase):
         self.assertEqual(len(dash["operational"]["flapping_interfaces"]), 1)
 
 
+class AccountSetupTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.store = TrapStore(os.path.join(self.tmp.name, "traps.db"))
+        cfg = {**config(), "auth": None, "login_page": True}
+        handler = make_handler(self.store, b"<html>ui</html>", cfg)
+        self.server = make_http_server(("127.0.0.1", 0), handler)
+        self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self._stop_server)
+
+    def _stop_server(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+    def _req(self, method, path, body=None, cookie=None):
+        headers = {}
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode()
+            headers["Content-Type"] = "application/json"
+        if cookie:
+            headers["Cookie"] = cookie
+        req = urllib.request.Request(f"{self.base}{path}", data=data, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                return resp.status, resp.headers, json.loads(resp.read())
+        except urllib.error.HTTPError as exc:
+            return exc.code, exc.headers, json.loads(exc.read() or b"null")
+
+    def test_create_and_update_configurable_account(self):
+        st, _, acc = self._req("GET", "/api/account")
+        self.assertEqual(st, 200)
+        self.assertFalse(acc["auth_enabled"])
+
+        # Initial setup without current_password
+        st, hdrs, res = self._req(
+            "POST", "/api/account", {"username": "netops", "new_password": "first-password"}
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(res["username"], "netops")
+        self.assertTrue(res["auth_enabled"])
+
+        # Now unauthenticated requests are blocked
+        st, _, _ = self._req("GET", "/api/account")
+        self.assertEqual(st, 401)
+
+        # Login with the new configurable username
+        st, hdrs, _ = self._req("POST", "/api/login", {"username": "netops", "password": "first-password"})
+        self.assertEqual(st, 200)
+        cookie = hdrs.get("Set-Cookie").split(";", 1)[0]
+
+        # Wrong current_password is rejected when changing credentials
+        st, _, _ = self._req(
+            "POST",
+            "/api/account",
+            {"username": "netops2", "current_password": "wrong", "new_password": "second-password"},
+            cookie=cookie,
+        )
+        self.assertEqual(st, 403)
+
+        # Correct current_password updates username and password
+        st, _, res = self._req(
+            "POST",
+            "/api/account",
+            {"username": "netops2", "current_password": "first-password", "new_password": "second-password"},
+            cookie=cookie,
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(res["username"], "netops2")
+
+
 if __name__ == "__main__":
     unittest.main()

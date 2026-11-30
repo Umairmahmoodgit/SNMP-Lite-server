@@ -16,6 +16,7 @@ Usage: python3 trap_server.py [--http-port 8081] [--trap-port 1162]
 """
 import argparse
 import base64
+import hashlib
 import hmac
 import ipaddress
 import json
@@ -481,6 +482,16 @@ class TrapStore:
 
     def set_active_mibs(self, files):
         self.set_setting("active_mibs", list(files))
+
+    def ui_auth(self):
+        return self.get_setting("ui_auth", None)
+
+    def set_ui_auth(self, username, password):
+        salt = secrets.token_hex(16)
+        digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), bytes.fromhex(salt), 100_000).hex()
+        record = {"username": username, "salt": salt, "password_hash": digest}
+        self.set_setting("ui_auth", record)
+        return record
 
     def global_snmp(self):
         stored = self.get_setting("global_snmp", {})
@@ -1244,6 +1255,34 @@ def _check_basic_auth(header, username, password):
     return hmac.compare_digest(given_user, username) and hmac.compare_digest(given_pass, password)
 
 
+def _verify_auth(auth_cfg, username, password):
+    if not auth_cfg:
+        return False
+    if auth_cfg["source"] == "database":
+        if not hmac.compare_digest(username, auth_cfg["username"]):
+            return False
+        digest = hashlib.pbkdf2_hmac(
+            "sha256", password.encode("utf-8"), bytes.fromhex(auth_cfg["salt"]), 100_000
+        ).hex()
+        return hmac.compare_digest(digest, auth_cfg["password_hash"])
+    return hmac.compare_digest(username, auth_cfg["username"]) and hmac.compare_digest(password, auth_cfg["password"])
+
+
+def _resolve_auth(store, cli_auth):
+    if store is not None:
+        db_auth = store.ui_auth()
+        if db_auth and db_auth.get("username") and db_auth.get("password_hash"):
+            return {
+                "source": "database",
+                "username": db_auth["username"],
+                "salt": db_auth["salt"],
+                "password_hash": db_auth["password_hash"],
+            }
+    if cli_auth:
+        return {"source": "env", "username": cli_auth[0], "password": cli_auth[1]}
+    return None
+
+
 class TlsHTTPServer(ThreadingHTTPServer):
     """ThreadingHTTPServer that performs TLS handshakes on worker threads."""
 
@@ -1273,12 +1312,15 @@ def make_http_server(address, handler, tls_cert="", tls_key=""):
 
 
 def make_handler(store, page, config):
-    auth = config.get("auth")
+    cli_auth = config.get("auth")
     sessions = config.get("sessions") or SessionManager()
     login_page = bool(config.get("login_page"))
     mib_dir = Path(config.get("mib_dir") or DEFAULT_MIB_DIR)
 
     class Handler(BaseHTTPRequestHandler):
+        def _active_auth(self):
+            return _resolve_auth(store, cli_auth)
+
         def _session_token(self):
             raw = self.headers.get("Cookie", "")
             if not raw:
@@ -1292,17 +1334,26 @@ def make_handler(store, page, config):
             return morsel.value if morsel else ""
 
         def _current_user(self):
-            if not auth:
+            auth_cfg = self._active_auth()
+            if not auth_cfg:
                 return "Admin"
             user = sessions.validate(self._session_token())
-            if user:
+            if user and hmac.compare_digest(user, auth_cfg["username"]):
                 return user
-            if _check_basic_auth(self.headers.get("Authorization", ""), auth[0], auth[1]):
-                return auth[0]
+            header = self.headers.get("Authorization", "")
+            if header.startswith("Basic "):
+                try:
+                    decoded = base64.b64decode(header[6:].strip(), validate=True).decode("utf-8")
+                    if ":" in decoded:
+                        given_user, given_pass = decoded.split(":", 1)
+                        if _verify_auth(auth_cfg, given_user, given_pass):
+                            return auth_cfg["username"]
+                except (ValueError, UnicodeDecodeError):
+                    pass
             return None
 
         def _authorized(self, allow_ui_shell=False):
-            if not auth:
+            if not self._active_auth():
                 return True
             if self._current_user():
                 return True
@@ -1325,11 +1376,13 @@ def make_handler(store, page, config):
             url = urlparse(self.path)
             query = parse_qs(url.query)
             if url.path == "/api/me":
+                auth_cfg = self._active_auth()
                 user = self._current_user()
                 return self._json({
-                    "auth_required": bool(auth),
+                    "auth_required": bool(auth_cfg),
                     "authenticated": bool(user),
                     "user": user,
+                    "auth_source": auth_cfg["source"] if auth_cfg else "none",
                 })
             if url.path in ("/", "/index.html", "/login"):
                 if not self._authorized(allow_ui_shell=True):
@@ -1379,6 +1432,13 @@ def make_handler(store, page, config):
                 return self._json({"files": MIBS.files, "entries": entries})
             if url.path == "/api/settings/snmp":
                 return self._json(_redact_snmp(store.global_snmp()))
+            if url.path == "/api/account":
+                auth_cfg = self._active_auth()
+                return self._json({
+                    "username": auth_cfg["username"] if auth_cfg else "Admin",
+                    "auth_enabled": bool(auth_cfg),
+                    "source": auth_cfg["source"] if auth_cfg else "none",
+                })
             self._json({"error": "not found"}, 404)
 
         def do_POST(self):
@@ -1397,6 +1457,8 @@ def make_handler(store, page, config):
                 return self._tshoot()
             if path == "/api/settings/snmp":
                 return self._save_global_snmp()
+            if path == "/api/account":
+                return self._update_account()
             if path in ("/api/mibs/upload", "/api/mibs/activate", "/api/mibs/delete"):
                 return self._manage_mibs(path)
             if path != "/api/connect" and path.rsplit("/", 1)[0] != "/api/device":
@@ -1433,11 +1495,12 @@ def make_handler(store, page, config):
                 password = str(body.get("password") or "")
             except (ValueError, TypeError):
                 return self._json({"error": "bad request"}, 400)
-            if not auth:
+            auth_cfg = self._active_auth()
+            if not auth_cfg:
                 return self._json({"ok": True, "user": "Admin"})
-            if hmac.compare_digest(user, auth[0]) and hmac.compare_digest(password, auth[1]):
-                token = sessions.create(auth[0])
-                payload = json.dumps({"ok": True, "user": auth[0]}).encode()
+            if _verify_auth(auth_cfg, user, password):
+                token = sessions.create(auth_cfg["username"])
+                payload = json.dumps({"ok": True, "user": auth_cfg["username"]}).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Set-Cookie", f"snmp_session={token}; Path=/; HttpOnly; SameSite=Lax")
@@ -1446,6 +1509,33 @@ def make_handler(store, page, config):
                 self.wfile.write(payload)
                 return
             return self._json({"error": "Invalid username or password"}, 401)
+
+        def _update_account(self):
+            if store is None:
+                return self._json({"error": "account storage unavailable"}, 400)
+            try:
+                body = self._read_json()
+                username = str(body.get("username") or "").strip()[:64]
+                current_pw = str(body.get("current_password") or "")
+                new_pw = str(body.get("new_password") or "")
+            except (ValueError, TypeError):
+                return self._json({"error": "bad request"}, 400)
+            if not username:
+                return self._json({"error": "Username is required"}, 400)
+            if len(new_pw) < 6:
+                return self._json({"error": "Password must be at least 6 characters"}, 400)
+            auth_cfg = self._active_auth()
+            if auth_cfg and not _verify_auth(auth_cfg, auth_cfg["username"], current_pw):
+                return self._json({"error": "Current password is incorrect"}, 403)
+            store.set_ui_auth(username, new_pw)
+            token = sessions.create(username)
+            payload = json.dumps({"ok": True, "username": username, "auth_enabled": True, "source": "database"}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Set-Cookie", f"snmp_session={token}; Path=/; HttpOnly; SameSite=Lax")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
 
         def _handle_logout(self):
             token = self._session_token()
