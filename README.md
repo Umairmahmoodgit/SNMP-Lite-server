@@ -17,6 +17,23 @@ A lightweight, vendor-agnostic SNMP monitoring, trap receiver, and operations we
 
 ---
 
+## Installation
+
+**Requirements:** Python **3.8+** (no external packages or `pip install` required).
+
+```sh
+git clone https://github.com/Umairmahmoodgit/SNMP-Lite-server.git
+cd SNMP-Lite-server
+```
+
+*(Optional)* Verify everything works locally with the built-in test suite:
+
+```sh
+python3 -m unittest discover -v
+```
+
+---
+
 ## Quick Start
 
 ```sh
