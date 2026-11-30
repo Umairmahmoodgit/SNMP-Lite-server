@@ -451,7 +451,7 @@ class RevampWorkflowTests(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertEqual(detail["device"]["ip"], "127.0.0.1")
         self.assertGreaterEqual(len(detail["metrics"]), 2)
-        self.assertEqual(len(detail["interfaces"]), 1)
+        self.assertEqual(len(detail["interfaces"]), 2)
 
 
 class AccountSetupTests(unittest.TestCase):
