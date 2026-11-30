@@ -429,6 +429,23 @@ class RevampWorkflowTests(unittest.TestCase):
         self.assertEqual(len(dash["operational"]["interfaces_down"]), 1)
         self.assertEqual(len(dash["operational"]["flapping_interfaces"]), 1)
 
+        # Verify time-series metrics recorded for graphs
+        self.store.record_poll_result(
+            "127.0.0.1",
+            1005.0,
+            True,
+            interfaces=[{"ifIndex": 1, "ifDescr": "wan1", "ifAdminStatus": "1", "ifOperStatus": "1"}],
+            cpu_pct=27.5,
+            mem_pct=61.0,
+        )
+        st, _, metrics = self._req("GET", "/api/metrics?ip=127.0.0.1", cookie=cookie)
+        self.assertEqual(st, 200)
+        self.assertGreaterEqual(len(metrics), 2)
+        self.assertEqual(metrics[-1]["cpu_pct"], 27.5)
+        self.assertEqual(metrics[-1]["mem_pct"], 61.0)
+        self.assertEqual(metrics[-1]["if_up"], 1)
+        self.assertEqual(metrics[-1]["if_down"], 0)
+
 
 class AccountSetupTests(unittest.TestCase):
     def setUp(self):

@@ -331,6 +331,25 @@
     text-align: center;
   }
   .guide-art svg { max-width: 100%; height: auto; }
+  .charts-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 14px;
+    margin-bottom: 16px;
+  }
+  .chart-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+  }
+  .chart-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-bottom: 8px;
+  }
+  .chart-svg { width: 100%; height: 120px; display: block; }
 </style>
 </head>
 <body>
@@ -437,6 +456,28 @@
         </svg>
       </div>
       <div class="kpis" id="infra-kpis"></div>
+      <div class="card">
+        <div class="card-header">
+          <h2>Polled Telemetry Graphs</h2>
+          <select id="metrics-device-select" style="width:auto;">
+            <option value="">All devices (recent samples)</option>
+          </select>
+        </div>
+        <div class="charts-grid">
+          <div class="chart-card">
+            <div class="chart-head"><strong>CPU Utilization (%)</strong><span id="chart-cpu-val" class="mono muted">—</span></div>
+            <div id="chart-cpu"></div>
+          </div>
+          <div class="chart-card">
+            <div class="chart-head"><strong>Memory Utilization (%)</strong><span id="chart-mem-val" class="mono muted">—</span></div>
+            <div id="chart-mem"></div>
+          </div>
+          <div class="chart-card">
+            <div class="chart-head"><strong>Interfaces (Up vs Down)</strong><span id="chart-if-val" class="mono muted">—</span></div>
+            <div id="chart-if"></div>
+          </div>
+        </div>
+      </div>
       <div class="card">
         <div class="card-header">
           <h2>Managed Infrastructure</h2>
@@ -1018,7 +1059,74 @@
     const prevInsp = $("insp-device-select").value;
     $("insp-device-select").innerHTML = `<option value="">-- Custom / Manual --</option>${opts}`;
     $("insp-device-select").value = prevInsp;
+    const prevMet = $("metrics-device-select").value;
+    $("metrics-device-select").innerHTML = `<option value="">All devices (recent samples)</option>${opts}`;
+    $("metrics-device-select").value = prevMet;
+    await refreshMetrics();
   }
+
+  function renderLineChart(el, seriesA, colorA, seriesB = null, colorB = null, maxFixed = null) {
+    const validA = seriesA.filter((v) => v != null && !Number.isNaN(v));
+    const validB = seriesB ? seriesB.filter((v) => v != null && !Number.isNaN(v)) : [];
+    if (!validA.length && !validB.length) {
+      el.innerHTML = `<div class="muted" style="padding:36px 0; text-align:center;">Waiting for polled metrics...</div>`;
+      return;
+    }
+    const w = 320, h = 110, pad = 10;
+    const allVals = [...validA, ...validB];
+    const maxVal = maxFixed != null ? maxFixed : Math.max(1, ...allVals);
+    const minVal = 0;
+
+    function pts(arr) {
+      const coords = [];
+      const n = arr.length;
+      for (let i = 0; i < n; i++) {
+        if (arr[i] == null) continue;
+        const x = n === 1 ? w / 2 : pad + (i / (n - 1)) * (w - pad * 2);
+        const y = h - pad - ((arr[i] - minVal) / (maxVal - minVal || 1)) * (h - pad * 2);
+        coords.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+      }
+      return coords;
+    }
+
+    const pA = pts(seriesA);
+    const pB = seriesB ? pts(seriesB) : [];
+    const grid = [0.25, 0.5, 0.75].map((f) => {
+      const y = (pad + f * (h - pad * 2)).toFixed(1);
+      return `<line x1="${pad}" y1="${y}" x2="${w - pad}" y2="${y}" stroke="var(--border)" stroke-dasharray="3 3" stroke-width="1"/>`;
+    }).join("");
+    const lineA = pA.length > 1
+      ? `<polyline fill="none" stroke="${colorA}" stroke-width="2" points="${pA.join(" ")}"/>`
+      : (pA.length === 1 ? `<circle cx="${pA[0].split(",")[0]}" cy="${pA[0].split(",")[1]}" r="3.5" fill="${colorA}"/>` : "");
+    const lineB = pB.length > 1
+      ? `<polyline fill="none" stroke="${colorB}" stroke-width="2" points="${pB.join(" ")}"/>`
+      : (pB.length === 1 ? `<circle cx="${pB[0].split(",")[0]}" cy="${pB[0].split(",")[1]}" r="3.5" fill="${colorB}"/>` : "");
+
+    el.innerHTML = `<svg class="chart-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">${grid}${lineA}${lineB}</svg>`;
+  }
+
+  async function refreshMetrics() {
+    const ip = $("metrics-device-select").value;
+    const q = ip ? `?ip=${encodeURIComponent(ip)}&limit=60` : "?limit=60";
+    const rows = await api(`/api/metrics${q}`);
+    const cpus = rows.map((r) => r.cpu_pct);
+    const mems = rows.map((r) => r.mem_pct);
+    const ups = rows.map((r) => r.if_up);
+    const downs = rows.map((r) => r.if_down);
+
+    const lastCpu = [...cpus].reverse().find((v) => v != null);
+    const lastMem = [...mems].reverse().find((v) => v != null);
+    const lastRow = rows[rows.length - 1];
+
+    $("chart-cpu-val").textContent = lastCpu != null ? `${lastCpu}%` : "N/A";
+    $("chart-mem-val").textContent = lastMem != null ? `${lastMem}%` : "N/A";
+    $("chart-if-val").textContent = lastRow ? `${lastRow.if_up} up / ${lastRow.if_down} down` : "—";
+
+    renderLineChart($("chart-cpu"), cpus, "var(--accent)", null, null, 100);
+    renderLineChart($("chart-mem"), mems, "var(--warn)", null, null, 100);
+    renderLineChart($("chart-if"), ups, "var(--ok)", downs, "var(--bad)", null);
+  }
+  $("metrics-device-select").addEventListener("change", () => refreshMetrics().catch(() => {}));
 
   window.pollDeviceNow = async (ip) => {
     await api("/api/device/poll", {

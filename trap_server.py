@@ -144,6 +144,15 @@ CREATE TABLE IF NOT EXISTS interface_snapshots (
     last_change  REAL,
     PRIMARY KEY (ip, if_index)
 );
+CREATE TABLE IF NOT EXISTS device_metrics (
+    ip       TEXT NOT NULL,
+    ts       REAL NOT NULL,
+    cpu_pct  REAL,
+    mem_pct  REAL,
+    if_up    INTEGER NOT NULL DEFAULT 0,
+    if_down  INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS device_metrics_lookup ON device_metrics (ip, ts);
 """
 
 DEFAULT_GLOBAL_SNMP = {
@@ -604,7 +613,9 @@ class TrapStore:
                 })
         return due
 
-    def record_poll_result(self, ip, ts, ok, error=None, system=None, vendor_model="", interfaces=None):
+    def record_poll_result(
+        self, ip, ts, ok, error=None, system=None, vendor_model="", interfaces=None, cpu_pct=None, mem_pct=None
+    ):
         system = system or {}
         with self.lock:
             self.db.execute(
@@ -623,6 +634,8 @@ class TrapStore:
                     ip,
                 ),
             )
+            if_up = 0
+            if_down = 0
             if interfaces is not None:
                 prev_rows = {
                     r[0]: (r[1], r[2], r[3])
@@ -636,6 +649,10 @@ class TrapStore:
                     idx = int(row["ifIndex"])
                     admin = _to_int(row.get("ifAdminStatus"))
                     oper = _to_int(row.get("ifOperStatus"))
+                    if oper == 1:
+                        if_up += 1
+                    elif admin == 1:
+                        if_down += 1
                     in_oct = _to_int(row.get("ifInOctets"))
                     out_oct = _to_int(row.get("ifOutOctets"))
                     descr = str(row.get("ifDescr") or "")
@@ -654,7 +671,37 @@ class TrapStore:
                         "flap_count = excluded.flap_count, last_change = excluded.last_change",
                         (ip, idx, descr, admin, oper, in_oct, out_oct, ts, flap_count, last_change),
                     )
+            if ok:
+                self.db.execute(
+                    "INSERT INTO device_metrics (ip, ts, cpu_pct, mem_pct, if_up, if_down) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (ip, ts, cpu_pct, mem_pct, if_up, if_down),
+                )
+                self.db.execute("DELETE FROM device_metrics WHERE ts < ?", (ts - 7 * 86400,))
             self.db.commit()
+
+    def metrics(self, source_ip=None, limit=60):
+        """Time-series CPU, memory, and interface up/down counts, oldest first."""
+        sql = "SELECT ip, ts, cpu_pct, mem_pct, if_up, if_down FROM device_metrics"
+        params = []
+        if source_ip:
+            sql += " WHERE ip = ?"
+            params.append(source_ip)
+        sql += " ORDER BY ts DESC LIMIT ?"
+        params.append(limit)
+        with self.lock:
+            rows = self.db.execute(sql, params).fetchall()
+        return [
+            {
+                "ip": ip,
+                "time": datetime.fromtimestamp(ts, timezone.utc).isoformat(),
+                "cpu_pct": cpu_pct,
+                "mem_pct": mem_pct,
+                "if_up": if_up,
+                "if_down": if_down,
+            }
+            for ip, ts, cpu_pct, mem_pct, if_up, if_down in reversed(rows)
+        ]
 
     def dashboard(self, mib_tree, now=None):
         now = now or datetime.now(timezone.utc).timestamp()
@@ -1170,8 +1217,60 @@ def troubleshoot_device(ip, params, config, store=None):
     }
 
 
+HR_PROCESSOR_LOAD = (1, 3, 6, 1, 2, 1, 25, 3, 3, 1, 2)
+HR_STORAGE_TYPE = (1, 3, 6, 1, 2, 1, 25, 2, 3, 1, 2)
+HR_STORAGE_DESCR = (1, 3, 6, 1, 2, 1, 25, 2, 3, 1, 3)
+HR_STORAGE_SIZE = (1, 3, 6, 1, 2, 1, 25, 2, 3, 1, 5)
+HR_STORAGE_USED = (1, 3, 6, 1, 2, 1, 25, 2, 3, 1, 6)
+HR_STORAGE_RAM_OID = (1, 3, 6, 1, 2, 1, 25, 2, 1, 2)
+UCD_CPU_IDLE = (1, 3, 6, 1, 4, 1, 2021, 11, 11, 0)
+UCD_MEM_TOTAL = (1, 3, 6, 1, 4, 1, 2021, 4, 5, 0)
+UCD_MEM_AVAIL = (1, 3, 6, 1, 4, 1, 2021, 4, 6, 0)
+
+
+def poll_cpu_mem(client):
+    """Best-effort vendor-agnostic CPU % and Memory % via HOST-RESOURCES-MIB or UCD-SNMP-MIB."""
+    cpu_pct = None
+    mem_pct = None
+    try:
+        loads = [float(v) for _, v in client.walk(HR_PROCESSOR_LOAD) if isinstance(v, (int, float))]
+        if loads:
+            cpu_pct = round(sum(loads) / len(loads), 1)
+    except SnmpError:
+        pass
+
+    try:
+        types = {oid[len(HR_STORAGE_TYPE):]: val for oid, val in client.walk(HR_STORAGE_TYPE)}
+        descrs = {oid[len(HR_STORAGE_DESCR):]: str(val) for oid, val in client.walk(HR_STORAGE_DESCR)}
+        sizes = {oid[len(HR_STORAGE_SIZE):]: val for oid, val in client.walk(HR_STORAGE_SIZE)}
+        useds = {oid[len(HR_STORAGE_USED):]: val for oid, val in client.walk(HR_STORAGE_USED)}
+        for idx, stype in types.items():
+            is_ram = stype == HR_STORAGE_RAM_OID or "physical" in descrs.get(idx, "").lower()
+            total = _to_int(sizes.get(idx))
+            used = _to_int(useds.get(idx))
+            if is_ram and total and total > 0 and used is not None:
+                mem_pct = round((used / total) * 100.0, 1)
+                break
+    except SnmpError:
+        pass
+
+    if cpu_pct is None or mem_pct is None:
+        try:
+            ucd = client.get([UCD_CPU_IDLE, UCD_MEM_TOTAL, UCD_MEM_AVAIL])
+            if cpu_pct is None and isinstance(ucd.get(UCD_CPU_IDLE), (int, float)):
+                cpu_pct = round(max(0.0, 100.0 - float(ucd[UCD_CPU_IDLE])), 1)
+            total = _to_int(ucd.get(UCD_MEM_TOTAL))
+            avail = _to_int(ucd.get(UCD_MEM_AVAIL))
+            if mem_pct is None and total and total > 0 and avail is not None:
+                mem_pct = round(((total - avail) / total) * 100.0, 1)
+        except SnmpError:
+            pass
+
+    return cpu_pct, mem_pct
+
+
 def poll_and_store_device(ip, params, config, store):
-    """Poll system + interfaces for one device and persist health/flap metrics."""
+    """Poll system + interfaces + CPU/memory for one device and persist metrics."""
     now = datetime.now(timezone.utc).timestamp()
     effective = _resolve_device_snmp(ip, params, config, store)
     try:
@@ -1182,12 +1281,20 @@ def poll_and_store_device(ip, params, config, store):
         sys_obj = values.get(SYSTEM_OIDS["sysObjectID"])
         vendor_model = MIBS.name(sys_obj) if isinstance(sys_obj, tuple) and MIBS.name(sys_obj) else ""
         interfaces = poll_interfaces(client)
+        cpu_pct, mem_pct = poll_cpu_mem(client)
         engine = read_engine(client)
         if engine:
             user = effective.get("user", "") if effective.get("version") == "v3" else ""
             store.record_engine(ip, "poll", engine[0], user, "ok", engine[1], now)
-        store.record_poll_result(ip, now, True, None, system=system, vendor_model=vendor_model, interfaces=interfaces)
-        return {"ip": ip, "ok": True, "error": None, "system": system, "interfaces": len(interfaces)}
+        store.record_poll_result(
+            ip, now, True, None,
+            system=system, vendor_model=vendor_model, interfaces=interfaces,
+            cpu_pct=cpu_pct, mem_pct=mem_pct,
+        )
+        return {
+            "ip": ip, "ok": True, "error": None, "system": system,
+            "interfaces": len(interfaces), "cpu_pct": cpu_pct, "mem_pct": mem_pct,
+        }
     except (SnmpError, ValueError) as exc:
         store.record_poll_result(ip, now, False, str(exc))
         return {"ip": ip, "ok": False, "error": str(exc)}
@@ -1392,6 +1499,15 @@ def make_handler(store, page, config):
                 return
             if url.path == "/api/dashboard":
                 return self._json(store.dashboard(MIBS))
+            if url.path == "/api/metrics":
+                try:
+                    ip = query.get("ip", [""])[0].strip()
+                    if ip:
+                        _valid_ip(ip)
+                    limit = min(int(query.get("limit", ["60"])[0]), 500)
+                except ValueError:
+                    return self._json({"error": "bad request"}, 400)
+                return self._json(store.metrics(ip or None, limit))
             if url.path == "/api/traps":
                 try:
                     ip = query.get("ip", [""])[0].strip()
