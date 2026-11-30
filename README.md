@@ -1,4 +1,27 @@
-# Prisma SD-WAN SNMP agent
+# SNMP Lite Server
+
+A lightweight, Python standard-library-only SNMP monitoring, trap receiver, and operations web platform (`trap_server.py` + `trap_page.html`). No external Python packages, `net-snmp`, or `pysnmp` required.
+
+## Highlights
+
+- **Unified Operations Web UI** (`https://<server>:8081/`) with 4 themes (Midnight Slate, Nordic Frost, Emerald Ops, Daylight Clean) and an illustrated **How-To Guide** tab.
+- **Configurable Login & Account Page**: Protect the UI with a custom username (default `Admin`) and PBKDF2-hashed password stored in SQLite (or via `UI_USERNAME` / `UI_PASSWORD` in `snmp.env`).
+- **3-Step Setup Wizard**:
+  1. **Vendor MIBs**: Upload `.mib` / `.my` / `.txt` / `.zip` files and isolate the active vendor.
+  2. **Global vs. Per-Device SNMP**: Set global SNMPv2c/v3 defaults and polling intervals, or override per device.
+  3. **Add & Troubleshoot Device**: Run step-by-step diagnostics (ICMP reachability, UDP/SNMP port, SNMP auth, active vendor MIB match) before saving and polling.
+- **Central Dashboards**:
+  - **Infra Dashboard**: Managed device health, polling status, interface up/down counts, and 24h trap totals.
+  - **Operational Issues**: Unreachable devices, admin-up/oper-down interfaces, flapping interfaces, peer/link trap alerts, and SNMPv3 auth/engine errors.
+- **SNMPv1 / v2c / v3 Trap Receiver**: Listens on UDP `162` (or `1162`), stores traps in SQLite (`traps.db`), decodes vendor MIBs, and tracks SNMPv3 Engine IDs.
+
+---
+
+# Standalone Utilities
+
+The repository also includes standalone scripts from earlier iterations:
+
+## Prisma SD-WAN SNMP agent (`prisma_snmp_agent.py`)
 
 An SNMPv2c agent that exposes the elements and alarms of a Prisma SD-WAN
 tenant as SNMP OIDs. It polls the Prisma SD-WAN REST API in the background
@@ -166,15 +189,13 @@ API (default `http://127.0.0.1:8090`):
 
 ---
 
-# Trap receiver and NMS web UI
+# Trap receiver and unified NMS server (`trap_server.py`)
 
-`trap_server.py` does two things in one process:
+`trap_server.py` runs the unified web UI, background device poller, and SNMP trap receiver in one process:
 
-- Listens for SNMP traps (v1, v2c and v3) on UDP `1162` and stores them in SQLite
-  (`traps.db`), keyed by the sending device's IP.
-- Serves a web UI (default `http://127.0.0.1:8081/`) that connects to a device,
-  polls its system group, interfaces (IF-MIB) and CloudGenix subtree, and lists
-  the traps received from it.
+- Listens for SNMP traps (v1, v2c and v3) on UDP `162` (`1162` unprivileged) and stores them in SQLite (`traps.db`).
+- Polls enabled devices on their configured interval and tracks interface up/down and flapping state.
+- Serves the HTTPS web UI (default `https://0.0.0.0:8081/` with `--tls-cert` / `--tls-key`).
 
 Standard library only. `snmp_client.py` and `snmp_v2c.py` are shared with the
 poller above.
