@@ -429,29 +429,43 @@ class RevampWorkflowTests(unittest.TestCase):
         self.assertEqual(len(dash["operational"]["interfaces_down"]), 1)
         self.assertEqual(len(dash["operational"]["flapping_interfaces"]), 1)
 
-        # Verify time-series metrics recorded for graphs
+        # Verify time-series metrics & traffic kbps recorded for graphs
         import time
+        t1 = time.time() + 10.0
         self.store.record_poll_result(
             "127.0.0.1",
-            time.time() + 1.0,
+            t1,
             True,
-            interfaces=[{"ifIndex": 1, "ifDescr": "wan1", "ifAdminStatus": "1", "ifOperStatus": "1"}],
+            interfaces=[{"ifIndex": 1, "ifDescr": "wan1", "ifAdminStatus": "1", "ifOperStatus": "1", "ifInOctets": "10000", "ifOutOctets": "20000"}],
             cpu_pct=27.5,
             mem_pct=61.0,
         )
+        self.store.record_poll_result(
+            "127.0.0.1",
+            t1 + 10.0,
+            True,
+            interfaces=[{"ifIndex": 1, "ifDescr": "wan1", "ifAdminStatus": "1", "ifOperStatus": "1", "ifInOctets": "110000", "ifOutOctets": "70000"}],
+            cpu_pct=31.0,
+            mem_pct=62.5,
+        )
         st, _, metrics = self._req("GET", "/api/metrics?ip=127.0.0.1", cookie=cookie)
         self.assertEqual(st, 200)
-        self.assertGreaterEqual(len(metrics), 2)
-        self.assertEqual(metrics[-1]["cpu_pct"], 27.5)
-        self.assertEqual(metrics[-1]["mem_pct"], 61.0)
+        self.assertGreaterEqual(len(metrics), 3)
+        self.assertEqual(metrics[-1]["cpu_pct"], 31.0)
+        self.assertEqual(metrics[-1]["mem_pct"], 62.5)
         self.assertEqual(metrics[-1]["if_up"], 1)
         self.assertEqual(metrics[-1]["if_down"], 0)
+        self.assertEqual(metrics[-1]["in_kbps"], 80.0)
+        self.assertEqual(metrics[-1]["out_kbps"], 40.0)
 
         st, _, detail = self._req("GET", "/api/device/detail?ip=127.0.0.1", cookie=cookie)
         self.assertEqual(st, 200)
         self.assertEqual(detail["device"]["ip"], "127.0.0.1")
-        self.assertGreaterEqual(len(detail["metrics"]), 2)
+        self.assertGreaterEqual(len(detail["metrics"]), 3)
         self.assertEqual(len(detail["interfaces"]), 2)
+        wan1 = next(i for i in detail["interfaces"] if i["if_index"] == 1)
+        self.assertEqual(wan1["in_kbps"], 80.0)
+        self.assertEqual(wan1["out_kbps"], 40.0)
 
 
 class AccountSetupTests(unittest.TestCase):

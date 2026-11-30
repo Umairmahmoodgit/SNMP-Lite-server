@@ -333,7 +333,7 @@
   .guide-art svg { max-width: 100%; height: auto; }
   .charts-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
     gap: 14px;
     margin-bottom: 16px;
   }
@@ -342,14 +342,52 @@
     border: 1px solid var(--border);
     border-radius: 10px;
     padding: 14px 16px;
+    position: relative;
   }
   .chart-head {
     display: flex;
     justify-content: space-between;
     align-items: baseline;
-    margin-bottom: 8px;
+    gap: 8px;
+    margin-bottom: 6px;
   }
-  .chart-svg { width: 100%; height: 120px; display: block; }
+  .chart-legend {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    font-size: 11px;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+  .legend-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    margin-right: 4px;
+  }
+  .chart-box { position: relative; }
+  .chart-svg { width: 100%; height: 185px; display: block; }
+  .chart-tooltip {
+    position: absolute;
+    pointer-events: none;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 8px;
+    font-size: 11px;
+    color: var(--text);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+    white-space: nowrap;
+    z-index: 5;
+  }
+  .chart-stats {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 6px;
+    font-size: 11px;
+    color: var(--muted);
+  }
 </style>
 </head>
 <body>
@@ -479,6 +517,10 @@
             </div>
             <div class="row">
               <span id="dev-detail-status"></span>
+              <select id="dev-chart-scale" style="width:auto; padding:5px 8px; font-size:12px;">
+                <option value="auto">Scale: Auto-Zoom</option>
+                <option value="fixed">Scale: Fixed 0–100%</option>
+              </select>
               <button class="btn sm primary" id="btn-dev-poll-now">Poll Now</button>
             </div>
           </div>
@@ -486,15 +528,33 @@
         <div class="charts-grid">
           <div class="chart-card">
             <div class="chart-head"><strong>CPU Utilization (%)</strong><span id="chart-cpu-val" class="mono muted">—</span></div>
-            <div id="chart-cpu"></div>
+            <div class="chart-legend"><span><span class="legend-dot" style="background:var(--accent)"></span>CPU %</span></div>
+            <div id="chart-cpu" class="chart-box"></div>
+            <div id="chart-cpu-stats" class="chart-stats mono"></div>
           </div>
           <div class="chart-card">
-            <div class="chart-head"><strong>Memory Utilization (%)</strong><span id="chart-mem-val" class="mono muted">—</span></div>
-            <div id="chart-mem"></div>
+            <div class="chart-head"><strong>Active Memory (%)</strong><span id="chart-mem-val" class="mono muted">—</span></div>
+            <div class="chart-legend"><span><span class="legend-dot" style="background:var(--warn)"></span>Active RAM % (excl. cache/buffers)</span></div>
+            <div id="chart-mem" class="chart-box"></div>
+            <div id="chart-mem-stats" class="chart-stats mono"></div>
+          </div>
+          <div class="chart-card">
+            <div class="chart-head"><strong>Interface Traffic (Rx / Tx)</strong><span id="chart-traf-val" class="mono muted">—</span></div>
+            <div class="chart-legend">
+              <span><span class="legend-dot" style="background:var(--ok)"></span>Rx In</span>
+              <span><span class="legend-dot" style="background:var(--accent)"></span>Tx Out</span>
+            </div>
+            <div id="chart-traf" class="chart-box"></div>
+            <div id="chart-traf-stats" class="chart-stats mono"></div>
           </div>
           <div class="chart-card">
             <div class="chart-head"><strong>Interfaces (Up vs Down)</strong><span id="chart-if-val" class="mono muted">—</span></div>
-            <div id="chart-if"></div>
+            <div class="chart-legend">
+              <span><span class="legend-dot" style="background:var(--ok)"></span>Up</span>
+              <span><span class="legend-dot" style="background:var(--bad)"></span>Down (Admin Up)</span>
+            </div>
+            <div id="chart-if" class="chart-box"></div>
+            <div id="chart-if-stats" class="chart-stats mono"></div>
           </div>
         </div>
         <div class="card">
@@ -1101,76 +1161,223 @@
     await loadDevicePage(selectedDeviceIp);
   });
 
-  function renderLineChart(el, seriesA, colorA, seriesB = null, colorB = null, maxFixed = null) {
-    const validA = seriesA.filter((v) => v != null && !Number.isNaN(v));
-    const validB = seriesB ? seriesB.filter((v) => v != null && !Number.isNaN(v)) : [];
-    if (!validA.length && !validB.length) {
-      el.innerHTML = `<div class="muted" style="padding:36px 0; text-align:center;">Waiting for polled metrics...</div>`;
+  $("dev-chart-scale").addEventListener("change", () => {
+    if (selectedDeviceIp) loadDevicePage(selectedDeviceIp).catch(() => {});
+  });
+
+  function shortClock(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  }
+
+  function fmtRate(kbps) {
+    if (kbps == null || Number.isNaN(kbps)) return "—";
+    if (kbps >= 1000) return `${(kbps / 1000).toFixed(2)} Mbps`;
+    return `${kbps.toFixed(1)} kbps`;
+  }
+
+  function renderRichChart(el, statsEl, opts) {
+    const { times, series, unit = "", fixedRange = null, integer = false, formatter = null } = opts;
+    const fmt = formatter || ((v) => (v == null ? "—" : (integer ? `${Math.round(v)}${unit}` : `${Number(v).toFixed(1)}${unit}`)));
+    const allVals = [];
+    for (const s of series) {
+      for (const v of s.values) {
+        if (v != null && !Number.isNaN(v)) allVals.push(Number(v));
+      }
+    }
+    if (!allVals.length) {
+      el.innerHTML = `<div class="muted" style="padding:62px 0; text-align:center;">Waiting for polled samples...</div>`;
+      if (statsEl) statsEl.textContent = "";
       return;
     }
-    const w = 320, h = 110, pad = 10;
-    const allVals = [...validA, ...validB];
-    const maxVal = maxFixed != null ? maxFixed : Math.max(1, ...allVals);
-    const minVal = 0;
 
-    function pts(arr) {
-      const coords = [];
-      const n = arr.length;
-      for (let i = 0; i < n; i++) {
-        if (arr[i] == null) continue;
-        const x = n === 1 ? w / 2 : pad + (i / (n - 1)) * (w - pad * 2);
-        const y = h - pad - ((arr[i] - minVal) / (maxVal - minVal || 1)) * (h - pad * 2);
-        coords.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+    let minVal, maxVal;
+    if (fixedRange) {
+      [minVal, maxVal] = fixedRange;
+    } else {
+      const rawMin = Math.min(...allVals);
+      const rawMax = Math.max(...allVals);
+      if (integer) {
+        minVal = Math.max(0, Math.floor(rawMin) - 1);
+        maxVal = Math.ceil(rawMax) + 1;
+      } else {
+        const span = rawMax - rawMin;
+        const pad = span < 1 ? Math.max(1.5, rawMax * 0.05) : span * 0.2;
+        minVal = Math.max(0, rawMin - pad);
+        maxVal = rawMax + pad;
+        if (unit === "%") maxVal = Math.min(100, maxVal);
+        if (maxVal - minVal < 0.5) maxVal = minVal + 1;
       }
-      return coords;
     }
 
-    const pA = pts(seriesA);
-    const pB = seriesB ? pts(seriesB) : [];
-    const grid = [0.25, 0.5, 0.75].map((f) => {
-      const y = (pad + f * (h - pad * 2)).toFixed(1);
-      return `<line x1="${pad}" y1="${y}" x2="${w - pad}" y2="${y}" stroke="var(--border)" stroke-dasharray="3 3" stroke-width="1"/>`;
-    }).join("");
-    const lineA = pA.length > 1
-      ? `<polyline fill="none" stroke="${colorA}" stroke-width="2" points="${pA.join(" ")}"/>`
-      : (pA.length === 1 ? `<circle cx="${pA[0].split(",")[0]}" cy="${pA[0].split(",")[1]}" r="3.5" fill="${colorA}"/>` : "");
-    const lineB = pB.length > 1
-      ? `<polyline fill="none" stroke="${colorB}" stroke-width="2" points="${pB.join(" ")}"/>`
-      : (pB.length === 1 ? `<circle cx="${pB[0].split(",")[0]}" cy="${pB[0].split(",")[1]}" r="3.5" fill="${colorB}"/>` : "");
+    const w = 500, h = 185, padL = 48, padR = 14, padT = 14, padB = 26;
+    const plotW = w - padL - padR;
+    const plotH = h - padT - padB;
+    const n = times.length;
+    const xOf = (i) => (n <= 1 ? padL + plotW / 2 : padL + (i / (n - 1)) * plotW);
+    const yOf = (v) => padT + plotH - ((v - minVal) / (maxVal - minVal || 1)) * plotH;
 
-    el.innerHTML = `<svg class="chart-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">${grid}${lineA}${lineB}</svg>`;
+    const uid = `g_${el.id}_${Math.random().toString(36).slice(2, 7)}`;
+    const defs = series.map((s, si) => `
+      <linearGradient id="${uid}_${si}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="${s.color}" stop-opacity="0.28"/>
+        <stop offset="100%" stop-color="${s.color}" stop-opacity="0.02"/>
+      </linearGradient>`).join("");
+
+    // Horizontal grid + Y labels
+    const yTicks = [0, 0.5, 1];
+    const grid = yTicks.map((f) => {
+      const val = minVal + f * (maxVal - minVal);
+      const y = yOf(val).toFixed(1);
+      return `
+        <line x1="${padL}" y1="${y}" x2="${w - padR}" y2="${y}" stroke="var(--border)" stroke-dasharray="3 3" stroke-width="1"/>
+        <text x="${padL - 6}" y="${Number(y) + 3}" text-anchor="end" fill="var(--muted)" font-size="10" font-family="var(--mono)">${esc(fmt(val))}</text>`;
+    }).join("");
+
+    // X-axis time labels
+    const xIdxs = n === 1 ? [0] : (n === 2 ? [0, 1] : [0, Math.floor((n - 1) / 2), n - 1]);
+    const xLabels = xIdxs.map((idx) => {
+      const x = xOf(idx).toFixed(1);
+      const anchor = idx === 0 ? "start" : (idx === n - 1 ? "end" : "middle");
+      return `<text x="${x}" y="${h - 6}" text-anchor="${anchor}" fill="var(--muted)" font-size="10" font-family="var(--mono)">${esc(shortClock(times[idx]))}</text>`;
+    }).join("");
+
+    // Paths, areas, and dots
+    const layers = series.map((s, si) => {
+      const pts = [];
+      for (let i = 0; i < n; i++) {
+        const v = s.values[i];
+        if (v == null || Number.isNaN(v)) continue;
+        pts.push({ i, x: xOf(i), y: yOf(v), v });
+      }
+      if (!pts.length) return "";
+      const poly = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+      const baseY = (padT + plotH).toFixed(1);
+      const area = pts.length > 1
+        ? `<polygon fill="url(#${uid}_${si})" points="${pts[0].x.toFixed(1)},${baseY} ${poly} ${pts[pts.length - 1].x.toFixed(1)},${baseY}"/>`
+        : "";
+      const line = pts.length > 1
+        ? `<polyline fill="none" stroke="${s.color}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" points="${poly}"/>`
+        : "";
+      const dots = pts.map((p) => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${pts.length <= 20 ? 3 : 2}" fill="${s.color}"/>`).join("");
+      return `${area}${line}${dots}`;
+    }).join("");
+
+    el.innerHTML = `
+      <svg class="chart-svg" viewBox="0 0 ${w} ${h}">
+        <defs>${defs}</defs>
+        ${grid}
+        ${xLabels}
+        ${layers}
+        <line class="crosshair hidden" x1="0" y1="${padT}" x2="0" y2="${padT + plotH}" stroke="var(--muted)" stroke-dasharray="2 2" stroke-width="1"/>
+      </svg>
+      <div class="chart-tooltip hidden"></div>`;
+
+    const svg = el.querySelector("svg");
+    const tip = el.querySelector(".chart-tooltip");
+    const crosshair = el.querySelector(".crosshair");
+
+    svg.addEventListener("mousemove", (ev) => {
+      const rect = svg.getBoundingClientRect();
+      const relX = ((ev.clientX - rect.left) / rect.width) * w;
+      const clamped = Math.max(padL, Math.min(w - padR, relX));
+      const idx = n <= 1 ? 0 : Math.round(((clamped - padL) / plotW) * (n - 1));
+      const cx = xOf(idx);
+      crosshair.setAttribute("x1", cx.toFixed(1));
+      crosshair.setAttribute("x2", cx.toFixed(1));
+      crosshair.classList.remove("hidden");
+
+      const lines = series.map((s) => `${esc(s.label)}: <strong>${esc(fmt(s.values[idx]))}</strong>`).join(" · ");
+      tip.innerHTML = `<div class="muted mono">${esc(shortClock(times[idx]))}</div><div>${lines}</div>`;
+      tip.classList.remove("hidden");
+      const tipX = Math.min(rect.width - tip.offsetWidth - 6, Math.max(6, (cx / w) * rect.width - tip.offsetWidth / 2));
+      tip.style.left = `${tipX}px`;
+      tip.style.top = `4px`;
+    });
+    svg.addEventListener("mouseleave", () => {
+      crosshair.classList.add("hidden");
+      tip.classList.add("hidden");
+    });
+
+    if (statsEl) {
+      const firstValid = series[0].values.filter((v) => v != null && !Number.isNaN(v));
+      if (firstValid.length) {
+        const mn = Math.min(...firstValid);
+        const mx = Math.max(...firstValid);
+        const avg = firstValid.reduce((a, b) => a + b, 0) / firstValid.length;
+        statsEl.innerHTML = `<span>Min ${esc(fmt(mn))} · Avg ${esc(fmt(avg))} · Max ${esc(fmt(mx))}</span><span>${n} samples</span>`;
+      } else {
+        statsEl.textContent = `${n} samples`;
+      }
+    }
   }
 
   async function loadDevicePage(ip) {
     const data = await api(`/api/device/detail?ip=${encodeURIComponent(ip)}&limit=60`);
     const d = data.device;
     const rows = data.metrics || [];
+    const fixedScale = $("dev-chart-scale").value === "fixed";
+
     $("dev-detail-title").textContent = `${d.name || d.sys_name || d.ip} (${d.ip})`;
     $("dev-detail-sub").textContent = `${d.vendor_model || d.sys_descr || "Device"} · Poll every ${d.poll_interval}s · Last poll: ${localTime(d.last_poll)}`;
     $("dev-detail-status").innerHTML = d.last_ok === true ? pill("Healthy", "ok") : (d.last_ok === false ? pill("Issue", "bad") : pill("Pending", "warn"));
 
+    const times = rows.map((r) => r.time);
     const cpus = rows.map((r) => r.cpu_pct);
     const mems = rows.map((r) => r.mem_pct);
+    const ins = rows.map((r) => r.in_kbps);
+    const outs = rows.map((r) => r.out_kbps);
     const ups = rows.map((r) => r.if_up);
     const downs = rows.map((r) => r.if_down);
 
     const lastCpu = [...cpus].reverse().find((v) => v != null);
     const lastMem = [...mems].reverse().find((v) => v != null);
+    const lastIn = [...ins].reverse().find((v) => v != null);
+    const lastOut = [...outs].reverse().find((v) => v != null);
     const lastRow = rows[rows.length - 1];
 
     $("chart-cpu-val").textContent = lastCpu != null ? `${lastCpu}%` : "N/A";
     $("chart-mem-val").textContent = lastMem != null ? `${lastMem}%` : "N/A";
+    $("chart-traf-val").textContent = (lastIn != null || lastOut != null) ? `Rx ${fmtRate(lastIn)} / Tx ${fmtRate(lastOut)}` : "Collecting...";
     $("chart-if-val").textContent = lastRow ? `${lastRow.if_up} up / ${lastRow.if_down} down` : "—";
 
-    renderLineChart($("chart-cpu"), cpus, "var(--accent)", null, null, 100);
-    renderLineChart($("chart-mem"), mems, "var(--warn)", null, null, 100);
-    renderLineChart($("chart-if"), ups, "var(--ok)", downs, "var(--bad)", null);
+    renderRichChart($("chart-cpu"), $("chart-cpu-stats"), {
+      times,
+      series: [{ label: "CPU", values: cpus, color: "var(--accent)" }],
+      unit: "%",
+      fixedRange: fixedScale ? [0, 100] : null,
+    });
+    renderRichChart($("chart-mem"), $("chart-mem-stats"), {
+      times,
+      series: [{ label: "Memory", values: mems, color: "var(--warn)" }],
+      unit: "%",
+      fixedRange: fixedScale ? [0, 100] : null,
+    });
+    renderRichChart($("chart-traf"), $("chart-traf-stats"), {
+      times,
+      series: [
+        { label: "Rx", values: ins, color: "var(--ok)" },
+        { label: "Tx", values: outs, color: "var(--accent)" },
+      ],
+      formatter: fmtRate,
+    });
+    renderRichChart($("chart-if"), $("chart-if-stats"), {
+      times,
+      series: [
+        { label: "Up", values: ups, color: "var(--ok)" },
+        { label: "Down", values: downs, color: "var(--bad)" },
+      ],
+      integer: true,
+    });
 
     renderTable($("dev-detail-interfaces"), [
       { label: "Index", key: "if_index", mono: true },
       { label: "Interface", key: "if_descr" },
       { label: "Admin", render: (r) => r.admin_status === 1 ? pill("Up", "ok") : pill("Down") },
       { label: "Oper", render: (r) => r.oper_status === 1 ? pill("Up", "ok") : pill("Down", "bad") },
+      { label: "Rx Rate", render: (r) => esc(fmtRate(r.in_kbps)), mono: true },
+      { label: "Tx Rate", render: (r) => esc(fmtRate(r.out_kbps)), mono: true },
       { label: "Flaps", render: (r) => r.flap_count > 0 ? pill(String(r.flap_count), "warn") : "0" },
       { label: "In Octets", key: "in_octets", mono: true },
       { label: "Out Octets", key: "out_octets", mono: true },

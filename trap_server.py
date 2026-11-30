@@ -139,6 +139,8 @@ CREATE TABLE IF NOT EXISTS interface_snapshots (
     oper_status  INTEGER,
     in_octets    INTEGER,
     out_octets   INTEGER,
+    in_kbps      REAL,
+    out_kbps     REAL,
     last_seen    REAL NOT NULL,
     flap_count   INTEGER NOT NULL DEFAULT 0,
     last_change  REAL,
@@ -150,7 +152,9 @@ CREATE TABLE IF NOT EXISTS device_metrics (
     cpu_pct  REAL,
     mem_pct  REAL,
     if_up    INTEGER NOT NULL DEFAULT 0,
-    if_down  INTEGER NOT NULL DEFAULT 0
+    if_down  INTEGER NOT NULL DEFAULT 0,
+    in_kbps  REAL,
+    out_kbps REAL
 );
 CREATE INDEX IF NOT EXISTS device_metrics_lookup ON device_metrics (ip, ts);
 """
@@ -410,6 +414,14 @@ class TrapStore:
             for col, col_def in dev_migrations.items():
                 if col not in dev_cols:
                     self.db.execute(f"ALTER TABLE devices ADD COLUMN {col} {col_def}")
+            if_cols = {row[1] for row in self.db.execute("PRAGMA table_info(interface_snapshots)")}
+            for col in ("in_kbps", "out_kbps"):
+                if col not in if_cols:
+                    self.db.execute(f"ALTER TABLE interface_snapshots ADD COLUMN {col} REAL")
+            met_cols = {row[1] for row in self.db.execute("PRAGMA table_info(device_metrics)")}
+            for col in ("in_kbps", "out_kbps"):
+                if col not in met_cols:
+                    self.db.execute(f"ALTER TABLE device_metrics ADD COLUMN {col} REAL")
             self.db.commit()
 
     def add(self, source_ip, ts, trap):
@@ -636,11 +648,14 @@ class TrapStore:
             )
             if_up = 0
             if_down = 0
+            total_in_kbps = 0.0
+            total_out_kbps = 0.0
+            has_rate = False
             if interfaces is not None:
                 prev_rows = {
-                    r[0]: (r[1], r[2], r[3])
+                    r[0]: (r[1], r[2], r[3], r[4], r[5], r[6])
                     for r in self.db.execute(
-                        "SELECT if_index, oper_status, flap_count, last_change "
+                        "SELECT if_index, oper_status, flap_count, last_change, in_octets, out_octets, last_seen "
                         "FROM interface_snapshots WHERE ip = ?",
                         (ip,),
                     ).fetchall()
@@ -656,33 +671,58 @@ class TrapStore:
                     in_oct = _to_int(row.get("ifInOctets"))
                     out_oct = _to_int(row.get("ifOutOctets"))
                     descr = str(row.get("ifDescr") or "")
-                    prev_oper, flap_count, last_change = prev_rows.get(idx, (None, 0, None))
+                    prev_oper, flap_count, last_change, prev_in, prev_out, prev_seen = prev_rows.get(
+                        idx, (None, 0, None, None, None, None)
+                    )
                     if prev_oper is not None and oper is not None and prev_oper != oper:
                         flap_count += 1
                         last_change = ts
+                    if_in_kbps = None
+                    if_out_kbps = None
+                    if prev_seen is not None and 0 < (ts - prev_seen) <= 3600:
+                        dt = ts - prev_seen
+                        if prev_in is not None and in_oct is not None:
+                            delta_in = in_oct - prev_in if in_oct >= prev_in else (2**32 - prev_in) + in_oct
+                            rate = (delta_in * 8.0) / (dt * 1000.0)
+                            if 0 <= rate <= 10_000_000:
+                                if_in_kbps = round(rate, 2)
+                                total_in_kbps += rate
+                                has_rate = True
+                        if prev_out is not None and out_oct is not None:
+                            delta_out = out_oct - prev_out if out_oct >= prev_out else (2**32 - prev_out) + out_oct
+                            rate = (delta_out * 8.0) / (dt * 1000.0)
+                            if 0 <= rate <= 10_000_000:
+                                if_out_kbps = round(rate, 2)
+                                total_out_kbps += rate
+                                has_rate = True
                     self.db.execute(
                         "INSERT INTO interface_snapshots "
-                        "(ip, if_index, if_descr, admin_status, oper_status, in_octets, out_octets, last_seen, flap_count, last_change) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                        "(ip, if_index, if_descr, admin_status, oper_status, in_octets, out_octets, in_kbps, out_kbps, last_seen, flap_count, last_change) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                         "ON CONFLICT(ip, if_index) DO UPDATE SET "
                         "if_descr = excluded.if_descr, admin_status = excluded.admin_status, "
                         "oper_status = excluded.oper_status, in_octets = excluded.in_octets, "
-                        "out_octets = excluded.out_octets, last_seen = excluded.last_seen, "
+                        "out_octets = excluded.out_octets, in_kbps = excluded.in_kbps, "
+                        "out_kbps = excluded.out_kbps, last_seen = excluded.last_seen, "
                         "flap_count = excluded.flap_count, last_change = excluded.last_change",
-                        (ip, idx, descr, admin, oper, in_oct, out_oct, ts, flap_count, last_change),
+                        (ip, idx, descr, admin, oper, in_oct, out_oct, if_in_kbps, if_out_kbps, ts, flap_count, last_change),
                     )
             if ok:
                 self.db.execute(
-                    "INSERT INTO device_metrics (ip, ts, cpu_pct, mem_pct, if_up, if_down) "
-                    "VALUES (?, ?, ?, ?, ?, ?)",
-                    (ip, ts, cpu_pct, mem_pct, if_up, if_down),
+                    "INSERT INTO device_metrics (ip, ts, cpu_pct, mem_pct, if_up, if_down, in_kbps, out_kbps) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        ip, ts, cpu_pct, mem_pct, if_up, if_down,
+                        round(total_in_kbps, 2) if has_rate else None,
+                        round(total_out_kbps, 2) if has_rate else None,
+                    ),
                 )
                 self.db.execute("DELETE FROM device_metrics WHERE ts < ?", (ts - 7 * 86400,))
             self.db.commit()
 
     def metrics(self, source_ip=None, limit=60):
-        """Time-series CPU, memory, and interface up/down counts, oldest first."""
-        sql = "SELECT ip, ts, cpu_pct, mem_pct, if_up, if_down FROM device_metrics"
+        """Time-series CPU, memory, traffic kbps, and interface up/down counts, oldest first."""
+        sql = "SELECT ip, ts, cpu_pct, mem_pct, if_up, if_down, in_kbps, out_kbps FROM device_metrics"
         params = []
         if source_ip:
             sql += " WHERE ip = ?"
@@ -699,14 +739,16 @@ class TrapStore:
                 "mem_pct": mem_pct,
                 "if_up": if_up,
                 "if_down": if_down,
+                "in_kbps": in_kbps,
+                "out_kbps": out_kbps,
             }
-            for ip, ts, cpu_pct, mem_pct, if_up, if_down in reversed(rows)
+            for ip, ts, cpu_pct, mem_pct, if_up, if_down, in_kbps, out_kbps in reversed(rows)
         ]
 
     def device_interfaces(self, ip):
         with self.lock:
             rows = self.db.execute(
-                "SELECT if_index, if_descr, admin_status, oper_status, in_octets, out_octets, flap_count, last_seen "
+                "SELECT if_index, if_descr, admin_status, oper_status, in_octets, out_octets, in_kbps, out_kbps, flap_count, last_seen "
                 "FROM interface_snapshots WHERE ip = ? ORDER BY if_index",
                 (ip,),
             ).fetchall()
@@ -718,10 +760,12 @@ class TrapStore:
                 "oper_status": oper,
                 "in_octets": in_oct,
                 "out_octets": out_oct,
+                "in_kbps": in_kbps,
+                "out_kbps": out_kbps,
                 "flap_count": flaps,
                 "last_seen": datetime.fromtimestamp(last_seen, timezone.utc).isoformat() if last_seen else None,
             }
-            for idx, descr, admin, oper, in_oct, out_oct, flaps, last_seen in rows
+            for idx, descr, admin, oper, in_oct, out_oct, in_kbps, out_kbps, flaps, last_seen in rows
         ]
 
     def dashboard(self, mib_tree, now=None):
@@ -1241,16 +1285,19 @@ def troubleshoot_device(ip, params, config, store=None):
 HR_PROCESSOR_LOAD = (1, 3, 6, 1, 2, 1, 25, 3, 3, 1, 2)
 HR_STORAGE_TYPE = (1, 3, 6, 1, 2, 1, 25, 2, 3, 1, 2)
 HR_STORAGE_DESCR = (1, 3, 6, 1, 2, 1, 25, 2, 3, 1, 3)
+HR_STORAGE_UNITS = (1, 3, 6, 1, 2, 1, 25, 2, 3, 1, 4)
 HR_STORAGE_SIZE = (1, 3, 6, 1, 2, 1, 25, 2, 3, 1, 5)
 HR_STORAGE_USED = (1, 3, 6, 1, 2, 1, 25, 2, 3, 1, 6)
 HR_STORAGE_RAM_OID = (1, 3, 6, 1, 2, 1, 25, 2, 1, 2)
 UCD_CPU_IDLE = (1, 3, 6, 1, 4, 1, 2021, 11, 11, 0)
 UCD_MEM_TOTAL = (1, 3, 6, 1, 4, 1, 2021, 4, 5, 0)
 UCD_MEM_AVAIL = (1, 3, 6, 1, 4, 1, 2021, 4, 6, 0)
+UCD_MEM_BUFFER = (1, 3, 6, 1, 4, 1, 2021, 4, 14, 0)
+UCD_MEM_CACHED = (1, 3, 6, 1, 4, 1, 2021, 4, 15, 0)
 
 
 def poll_cpu_mem(client):
-    """Best-effort vendor-agnostic CPU % and Memory % via HOST-RESOURCES-MIB or UCD-SNMP-MIB."""
+    """Best-effort vendor-agnostic CPU % and real active Memory %."""
     cpu_pct = None
     mem_pct = None
     try:
@@ -1260,30 +1307,44 @@ def poll_cpu_mem(client):
     except SnmpError:
         pass
 
+    # Prefer UCD-SNMP-MIB active memory (excludes Linux buffers + page cache).
     try:
-        types = {oid[len(HR_STORAGE_TYPE):]: val for oid, val in client.walk(HR_STORAGE_TYPE)}
-        descrs = {oid[len(HR_STORAGE_DESCR):]: str(val) for oid, val in client.walk(HR_STORAGE_DESCR)}
-        sizes = {oid[len(HR_STORAGE_SIZE):]: val for oid, val in client.walk(HR_STORAGE_SIZE)}
-        useds = {oid[len(HR_STORAGE_USED):]: val for oid, val in client.walk(HR_STORAGE_USED)}
-        for idx, stype in types.items():
-            is_ram = stype == HR_STORAGE_RAM_OID or "physical" in descrs.get(idx, "").lower()
-            total = _to_int(sizes.get(idx))
-            used = _to_int(useds.get(idx))
-            if is_ram and total and total > 0 and used is not None:
-                mem_pct = round((used / total) * 100.0, 1)
-                break
+        ucd = client.get([UCD_CPU_IDLE, UCD_MEM_TOTAL, UCD_MEM_AVAIL, UCD_MEM_BUFFER, UCD_MEM_CACHED])
+        if cpu_pct is None and isinstance(ucd.get(UCD_CPU_IDLE), (int, float)):
+            cpu_pct = round(max(0.0, 100.0 - float(ucd[UCD_CPU_IDLE])), 1)
+        total = _to_int(ucd.get(UCD_MEM_TOTAL))
+        avail = _to_int(ucd.get(UCD_MEM_AVAIL))
+        if total and total > 0 and avail is not None:
+            buf = _to_int(ucd.get(UCD_MEM_BUFFER)) or 0
+            cached = _to_int(ucd.get(UCD_MEM_CACHED)) or 0
+            active_used = max(0, total - avail - buf - cached)
+            mem_pct = round((active_used / total) * 100.0, 1)
     except SnmpError:
         pass
 
-    if cpu_pct is None or mem_pct is None:
+    if mem_pct is None:
         try:
-            ucd = client.get([UCD_CPU_IDLE, UCD_MEM_TOTAL, UCD_MEM_AVAIL])
-            if cpu_pct is None and isinstance(ucd.get(UCD_CPU_IDLE), (int, float)):
-                cpu_pct = round(max(0.0, 100.0 - float(ucd[UCD_CPU_IDLE])), 1)
-            total = _to_int(ucd.get(UCD_MEM_TOTAL))
-            avail = _to_int(ucd.get(UCD_MEM_AVAIL))
-            if mem_pct is None and total and total > 0 and avail is not None:
-                mem_pct = round(((total - avail) / total) * 100.0, 1)
+            types = {oid[len(HR_STORAGE_TYPE):]: val for oid, val in client.walk(HR_STORAGE_TYPE)}
+            descrs = {oid[len(HR_STORAGE_DESCR):]: str(val) for oid, val in client.walk(HR_STORAGE_DESCR)}
+            units = {oid[len(HR_STORAGE_UNITS):]: _to_int(val) or 1 for oid, val in client.walk(HR_STORAGE_UNITS)}
+            sizes = {oid[len(HR_STORAGE_SIZE):]: _to_int(val) for oid, val in client.walk(HR_STORAGE_SIZE)}
+            useds = {oid[len(HR_STORAGE_USED):]: _to_int(val) for oid, val in client.walk(HR_STORAGE_USED)}
+            ram_total = None
+            ram_used = None
+            reclaimable = 0
+            for idx, stype in types.items():
+                d_low = descrs.get(idx, "").lower()
+                u = units.get(idx, 1)
+                used = useds.get(idx)
+                size = sizes.get(idx)
+                if (stype == HR_STORAGE_RAM_OID or "physical" in d_low) and size and size > 0 and used is not None:
+                    ram_total = size * u
+                    ram_used = used * u
+                elif ("buffer" in d_low or "cached" in d_low) and used is not None:
+                    reclaimable += used * u
+            if ram_total and ram_used is not None:
+                active = max(0, ram_used - reclaimable)
+                mem_pct = round((active / ram_total) * 100.0, 1)
         except SnmpError:
             pass
 
