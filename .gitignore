@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+*.db
+*.db-wal
+*.db-shm
+*.pem
+snmp.env
+nms_config.json
+trap_v3_users.json
+SNMP.code-workspace
+.DS_Store

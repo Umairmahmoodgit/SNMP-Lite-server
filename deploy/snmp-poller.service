@@ -1,0 +1,16 @@
+[Unit]
+Description=SNMP NMS poller
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=umair
+WorkingDirectory=/home/umair/SNMP
+EnvironmentFile=/home/umair/SNMP/snmp.env
+ExecStart=/usr/bin/python3 /home/umair/SNMP/nms_poller.py /home/umair/SNMP/nms_config.json
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,11 @@
+[
+  {
+    "user": "prismaTraps",
+    "level": "authPriv",
+    "auth_protocol": "SHA",
+    "auth_password_env": "TRAP_V3_AUTH_PASSWORD",
+    "priv_protocol": "AES",
+    "priv_password_env": "TRAP_V3_PRIV_PASSWORD",
+    "engine_ids": []
+  }
+]

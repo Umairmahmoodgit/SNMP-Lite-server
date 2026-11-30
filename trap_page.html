@@ -1,0 +1,1076 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SNMP Operations &amp; Trap Center</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --surface: #1e293b;
+    --surface-2: #0b1220;
+    --border: #334155;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --accent-2: #0284c7;
+    --ok: #22c55e;
+    --warn: #f59e0b;
+    --bad: #ef4444;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.45;
+  }
+  a { color: var(--accent); }
+  .hidden { display: none !important; }
+  .mono { font-family: var(--mono); font-size: 12px; }
+  .muted { color: var(--muted); font-size: 12px; }
+
+  /* Login screen */
+  .login-wrap {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+  .login-card {
+    width: 100%;
+    max-width: 380px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 28px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+  }
+  .login-card h1 { margin: 0 0 6px; font-size: 20px; }
+  .login-card p { margin: 0 0 20px; color: var(--muted); font-size: 13px; }
+
+  /* Top bar */
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand h1 { margin: 0; font-size: 17px; font-weight: 600; }
+  .header-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+  /* Navigation tabs */
+  nav.tabs {
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+    padding: 0 20px;
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+  }
+  nav.tabs button {
+    background: transparent;
+    border: none;
+    border-bottom: 2px solid transparent;
+    color: var(--muted);
+    padding: 12px 14px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  nav.tabs button:hover { color: var(--text); }
+  nav.tabs button.active {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+  }
+
+  main { max-width: 1280px; margin: 0 auto; padding: 20px; }
+
+  /* Cards & grids */
+  .kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+  .kpi {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+  }
+  .kpi .label { font-size: 12px; color: var(--muted); }
+  .kpi .val { font-size: 24px; font-weight: 700; margin-top: 4px; }
+  .kpi.ok .val { color: var(--ok); }
+  .kpi.bad .val { color: var(--bad); }
+  .kpi.warn .val { color: var(--warn); }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px 18px;
+    margin-bottom: 16px;
+  }
+  .card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+    flex-wrap: wrap;
+  }
+  .card h2, .card h3 { margin: 0; font-size: 15px; }
+
+  /* Forms & buttons */
+  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  input, select {
+    width: 100%;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    padding: 8px 10px;
+    font-size: 13px;
+  }
+  input[type="checkbox"] { width: auto; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+  button.btn {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 6px;
+    padding: 7px 12px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  button.btn:hover { border-color: var(--accent); }
+  button.btn.primary { background: var(--accent-2); border-color: var(--accent-2); color: #fff; font-weight: 500; }
+  button.btn.primary:hover { background: var(--accent); border-color: var(--accent); color: #0f172a; }
+  button.btn.danger { border-color: #7f1d1d; color: #fca5a5; }
+  button.btn.sm { padding: 4px 8px; font-size: 12px; }
+
+  /* Pills & notices */
+  .pill {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+  }
+  .pill.ok { color: #86efac; border-color: #166534; background: rgba(34, 197, 94, 0.12); }
+  .pill.bad { color: #fca5a5; border-color: #991b1b; background: rgba(239, 68, 68, 0.12); }
+  .pill.warn { color: #fde68a; border-color: #92400e; background: rgba(245, 158, 11, 0.12); }
+
+  .notice {
+    padding: 10px 12px;
+    border-radius: 8px;
+    font-size: 13px;
+    margin: 8px 0;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+  }
+  .notice.ok { border-color: #166534; color: #86efac; }
+  .notice.bad { border-color: #991b1b; color: #fca5a5; }
+  .notice.warn { border-color: #92400e; color: #fde68a; }
+
+  /* Tables */
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  tr:hover td { background: rgba(255, 255, 255, 0.02); }
+
+  /* Wizard steps */
+  .wizard-steps {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 16px;
+    flex-wrap: wrap;
+  }
+  .wizard-step-btn {
+    flex: 1;
+    min-width: 180px;
+    text-align: left;
+    padding: 10px 14px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .wizard-step-btn.active {
+    border-color: var(--accent);
+    color: var(--text);
+    background: rgba(56, 189, 248, 0.08);
+  }
+  .tshoot-step {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    font-size: 13px;
+  }
+</style>
+</head>
+<body>
+
+<!-- Login View -->
+<div id="login-view" class="login-wrap hidden">
+  <form id="login-form" class="login-card">
+    <h1>SNMP Operations Center</h1>
+    <p>Sign in with your administrator account to manage devices, MIBs, and traps.</p>
+    <div style="margin-bottom:12px;">
+      <label for="login-user">Username</label>
+      <input id="login-user" type="text" value="Admin" autocomplete="username" required>
+    </div>
+    <div style="margin-bottom:16px;">
+      <label for="login-pass">Password</label>
+      <input id="login-pass" type="password" autocomplete="current-password" required>
+    </div>
+    <div id="login-error" class="notice bad hidden"></div>
+    <button type="submit" class="btn primary" style="width:100%; padding:10px;">Sign in</button>
+  </form>
+</div>
+
+<!-- Main App -->
+<div id="app-view" class="hidden">
+  <header>
+    <div class="brand">
+      <h1>SNMP Operations &amp; Trap Center</h1>
+      <span id="hdr-vendor" class="pill">Vendor MIB: Loading...</span>
+    </div>
+    <div class="header-right">
+      <button class="btn primary sm" id="btn-open-wizard">+ Setup Wizard</button>
+      <button class="btn sm" id="btn-refresh-all">Refresh</button>
+      <span id="hdr-user" class="muted"></span>
+      <button class="btn sm hidden" id="btn-logout">Logout</button>
+    </div>
+  </header>
+
+  <nav class="tabs" id="main-tabs">
+    <button data-tab="infra" class="active">Infra Dashboard</button>
+    <button data-tab="operational">Operational Issues</button>
+    <button data-tab="traps">Traps</button>
+    <button data-tab="inspector">Device Inspector</button>
+    <button data-tab="wizard">Setup Wizard</button>
+    <button data-tab="mib">MIB Guide</button>
+  </nav>
+
+  <main>
+    <!-- TAB: INFRA -->
+    <section id="tab-infra" class="tab-panel">
+      <div class="kpis" id="infra-kpis"></div>
+      <div class="card">
+        <div class="card-header">
+          <h2>Managed Infrastructure</h2>
+          <span class="muted">Devices are polled automatically on their configured interval.</span>
+        </div>
+        <div id="infra-devices" class="table-wrap"></div>
+      </div>
+    </section>
+
+    <!-- TAB: OPERATIONAL -->
+    <section id="tab-operational" class="tab-panel hidden">
+      <div class="kpis" id="op-kpis"></div>
+      <div class="card">
+        <div class="card-header"><h2>Unreachable / Polling Failures</h2></div>
+        <div id="op-unreachable" class="table-wrap"></div>
+      </div>
+      <div class="card">
+        <div class="card-header"><h2>Interfaces Down (Admin Up / Oper Down)</h2></div>
+        <div id="op-if-down" class="table-wrap"></div>
+      </div>
+      <div class="card">
+        <div class="card-header"><h2>Flapping Interfaces</h2></div>
+        <div id="op-flapping" class="table-wrap"></div>
+      </div>
+      <div class="card">
+        <div class="card-header"><h2>Peer / Link / Trap Alerts (24h)</h2></div>
+        <div id="op-traps" class="table-wrap"></div>
+      </div>
+      <div class="card">
+        <div class="card-header"><h2>SNMPv3 Engine / Auth Errors</h2></div>
+        <div id="op-engines" class="table-wrap"></div>
+      </div>
+    </section>
+
+    <!-- TAB: TRAPS -->
+    <section id="tab-traps" class="tab-panel hidden">
+      <div class="card">
+        <div class="card-header">
+          <h2>Incoming SNMP Traps</h2>
+          <div class="row">
+            <select id="trap-filter" style="width:auto;">
+              <option value="">All devices</option>
+            </select>
+            <label class="row" style="margin:0; cursor:pointer;">
+              <input type="checkbox" id="trap-auto" checked> Auto-refresh (5s)
+            </label>
+            <button class="btn sm" id="btn-refresh-traps">Refresh</button>
+          </div>
+        </div>
+        <div id="out-traps" class="table-wrap"></div>
+      </div>
+    </section>
+
+    <!-- TAB: DEVICE INSPECTOR -->
+    <section id="tab-inspector" class="tab-panel hidden">
+      <div class="card">
+        <div class="card-header"><h2>Live SNMP Poll &amp; Engine Inspector</h2></div>
+        <div class="grid-3" style="margin-bottom:12px;">
+          <div>
+            <label>Saved Device</label>
+            <select id="insp-device-select"><option value="">-- Custom / Manual --</option></select>
+          </div>
+          <div>
+            <label>Device IP</label>
+            <input id="insp-ip" type="text" placeholder="192.168.38.1">
+          </div>
+          <div style="display:flex; align-items:flex-end; gap:8px;">
+            <button class="btn primary" id="btn-insp-connect">Connect</button>
+            <button class="btn" id="btn-insp-system">System</button>
+            <button class="btn" id="btn-insp-interfaces">Interfaces</button>
+            <button class="btn" id="btn-insp-vendor">Vendor MIB</button>
+          </div>
+        </div>
+        <div id="insp-status"></div>
+        <div id="insp-output" class="table-wrap"></div>
+      </div>
+      <div class="card">
+        <div class="card-header"><h2>SNMPv3 Engine IDs</h2></div>
+        <div id="insp-engines" class="table-wrap"></div>
+      </div>
+    </section>
+
+    <!-- TAB: SETUP WIZARD -->
+    <section id="tab-wizard" class="tab-panel hidden">
+      <div class="wizard-steps">
+        <button class="wizard-step-btn active" data-wstep="1"><strong>1. Vendor MIBs</strong><div class="muted">Upload &amp; lock active vendor</div></button>
+        <button class="wizard-step-btn" data-wstep="2"><strong>2. Global SNMP Defaults</strong><div class="muted">v2c / v3 global parameters</div></button>
+        <button class="wizard-step-btn" data-wstep="3"><strong>3. Add &amp; Troubleshoot Device</strong><div class="muted">Ping, port, auth &amp; poll freq</div></button>
+      </div>
+
+      <!-- Wizard Step 1: MIBs -->
+      <div id="wstep-1" class="card">
+        <div class="card-header">
+          <h2>Step 1: Vendor MIB Files</h2>
+          <span class="muted">Once you activate a vendor MIB, only that vendor's definitions are used.</span>
+        </div>
+        <div class="grid-2" style="margin-bottom:14px;">
+          <div>
+            <label>Upload Vendor MIB (.mib, .my, .txt, or .zip)</label>
+            <input id="mib-file-input" type="file" accept=".mib,.my,.txt,.zip">
+          </div>
+          <div style="display:flex; align-items:flex-end; gap:8px;">
+            <label class="row" style="margin:0 8px 6px 0;"><input type="checkbox" id="mib-activate-only" checked> Use only this vendor after upload</label>
+            <button class="btn primary" id="btn-mib-upload">Upload &amp; Load</button>
+          </div>
+        </div>
+        <div id="mib-wizard-status"></div>
+        <div id="mib-files-list" class="table-wrap"></div>
+        <div style="margin-top:12px; display:flex; justify-content:flex-end; gap:8px;">
+          <button class="btn primary" onclick="goWizardStep(2)">Next: Global SNMP Settings &rarr;</button>
+        </div>
+      </div>
+
+      <!-- Wizard Step 2: Global SNMP -->
+      <div id="wstep-2" class="card hidden">
+        <div class="card-header">
+          <h2>Step 2: Global SNMP Parameters</h2>
+          <span class="muted">Shared across devices unless overridden per device.</span>
+        </div>
+        <div class="grid-3" style="margin-bottom:12px;">
+          <div>
+            <label>SNMP Version</label>
+            <select id="g-version">
+              <option value="v2c">SNMPv2c</option>
+              <option value="v3">SNMPv3</option>
+            </select>
+          </div>
+          <div>
+            <label>UDP Port</label>
+            <input id="g-port" type="number" value="161">
+          </div>
+          <div>
+            <label>Default Poll Frequency (sec, 0=manual)</label>
+            <input id="g-interval" type="number" value="60">
+          </div>
+        </div>
+        <div id="g-v2-fields" class="grid-2" style="margin-bottom:12px;">
+          <div>
+            <label>Read Community</label>
+            <input id="g-community" type="text" value="public">
+          </div>
+          <div>
+            <label>Timeout (sec)</label>
+            <input id="g-timeout" type="number" step="0.5" value="2">
+          </div>
+        </div>
+        <div id="g-v3-fields" class="grid-3 hidden" style="margin-bottom:12px;">
+          <div><label>SNMPv3 User</label><input id="g-v3-user" type="text"></div>
+          <div>
+            <label>Security Level</label>
+            <select id="g-v3-level">
+              <option value="noAuthNoPriv">noAuthNoPriv</option>
+              <option value="authNoPriv">authNoPriv</option>
+              <option value="authPriv">authPriv</option>
+            </select>
+          </div>
+          <div>
+            <label>Auth Protocol</label>
+            <select id="g-v3-auth-proto"><option value="SHA">SHA</option><option value="MD5">MD5</option></select>
+          </div>
+          <div><label>Auth Password (leave blank to keep)</label><input id="g-v3-auth-pass" type="password"></div>
+          <div>
+            <label>Priv Protocol</label>
+            <select id="g-v3-priv-proto"><option value="AES">AES</option></select>
+          </div>
+          <div><label>Priv Password (leave blank to keep)</label><input id="g-v3-priv-pass" type="password"></div>
+        </div>
+        <div id="g-snmp-status"></div>
+        <div class="row" style="justify-content:space-between; margin-top:12px;">
+          <button class="btn" onclick="goWizardStep(1)">&larr; Back</button>
+          <div class="row">
+            <button class="btn primary" id="btn-save-global-snmp">Save Global Settings</button>
+            <button class="btn" onclick="goWizardStep(3)">Next: Add &amp; Troubleshoot Device &rarr;</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Wizard Step 3: Add & Troubleshoot Device -->
+      <div id="wstep-3" class="card hidden">
+        <div class="card-header">
+          <h2>Step 3: Add Device &amp; Run Diagnostics</h2>
+          <span class="muted">Test ICMP reachability, UDP port, SNMP auth, and vendor MIB match before saving.</span>
+        </div>
+        <div class="grid-3" style="margin-bottom:12px;">
+          <div><label>Device IP *</label><input id="d-ip" type="text" placeholder="192.168.38.1"></div>
+          <div><label>Display Name</label><input id="d-name" type="text" placeholder="Branch Router"></div>
+          <div><label>Polling Frequency (seconds, 0=manual)</label><input id="d-interval" type="number" value="60"></div>
+        </div>
+        <div style="margin-bottom:12px;">
+          <label>SNMP Profile</label>
+          <select id="d-use-global" style="max-width:360px;">
+            <option value="true">Use Global SNMP Settings</option>
+            <option value="false">Override with Per-Device SNMP Settings</option>
+          </select>
+        </div>
+        <div id="d-custom-fields" class="hidden" style="padding:12px; border:1px solid var(--border); border-radius:8px; margin-bottom:12px;">
+          <div class="grid-3" style="margin-bottom:10px;">
+            <div>
+              <label>SNMP Version</label>
+              <select id="d-version"><option value="v2c">SNMPv2c</option><option value="v3">SNMPv3</option></select>
+            </div>
+            <div><label>UDP Port</label><input id="d-port" type="number" value="161"></div>
+            <div><label>Timeout (sec)</label><input id="d-timeout" type="number" step="0.5" value="2"></div>
+          </div>
+          <div id="d-v2-fields">
+            <label>Read Community</label>
+            <input id="d-community" type="text" value="public" style="max-width:300px;">
+          </div>
+          <div id="d-v3-fields" class="grid-3 hidden">
+            <div><label>SNMPv3 User</label><input id="d-v3-user" type="text"></div>
+            <div>
+              <label>Security Level</label>
+              <select id="d-v3-level">
+                <option value="noAuthNoPriv">noAuthNoPriv</option>
+                <option value="authNoPriv">authNoPriv</option>
+                <option value="authPriv">authPriv</option>
+              </select>
+            </div>
+            <div><label>Auth Protocol</label><select id="d-v3-auth-proto"><option value="SHA">SHA</option><option value="MD5">MD5</option></select></div>
+            <div><label>Auth Password</label><input id="d-v3-auth-pass" type="password"></div>
+            <div><label>Priv Protocol</label><select id="d-v3-priv-proto"><option value="AES">AES</option></select></div>
+            <div><label>Priv Password</label><input id="d-v3-priv-pass" type="password"></div>
+          </div>
+        </div>
+        <div class="row" style="justify-content:space-between; margin-bottom:12px;">
+          <button class="btn" onclick="goWizardStep(2)">&larr; Back</button>
+          <div class="row">
+            <button class="btn" id="btn-tshoot">Run Troubleshoot</button>
+            <button class="btn primary" id="btn-save-device">Save &amp; Poll Device</button>
+          </div>
+        </div>
+        <div id="tshoot-results"></div>
+      </div>
+    </section>
+
+    <!-- TAB: MIB GUIDE -->
+    <section id="tab-mib" class="tab-panel hidden">
+      <div class="card">
+        <div class="card-header">
+          <h2>Active Vendor MIB Reference</h2>
+          <input id="mib-search" type="text" placeholder="Filter OIDs, names, descriptions..." style="max-width:300px;">
+        </div>
+        <div id="mib-guide-out" class="table-wrap"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  let dashboardData = null;
+  let mibEntries = [];
+  let currentTab = "infra";
+
+  async function api(url, options = {}) {
+    const res = await fetch(url, { cache: "no-store", ...options });
+    if (res.status === 401 && url !== "/api/login" && url !== "/api/me") {
+      showLogin();
+      throw new Error("Authentication required");
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
+  }
+
+  function localTime(iso) {
+    if (!iso) return "—";
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
+  }
+
+  function esc(val) {
+    const s = val == null ? "" : String(val);
+    return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+  }
+
+  function pill(text, cls = "") {
+    return `<span class="pill ${cls}">${esc(text)}</span>`;
+  }
+
+  function renderTable(el, cols, rows, emptyMsg) {
+    if (!rows || !rows.length) {
+      el.innerHTML = `<div class="muted" style="padding:8px 0;">${esc(emptyMsg)}</div>`;
+      return;
+    }
+    const head = cols.map((c) => `<th>${esc(c.label)}</th>`).join("");
+    const body = rows.map((r) => {
+      const tds = cols.map((c) => {
+        const content = c.render ? c.render(r) : esc(r[c.key]);
+        return `<td class="${c.mono ? "mono" : ""}">${content}</td>`;
+      }).join("");
+      return `<tr>${tds}</tr>`;
+    }).join("");
+    el.innerHTML = `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+  }
+
+  // --- Auth ---
+  function showLogin() {
+    $("login-view").classList.remove("hidden");
+    $("app-view").classList.add("hidden");
+  }
+
+  function showApp(user, authRequired) {
+    $("login-view").classList.add("hidden");
+    $("app-view").classList.remove("hidden");
+    $("hdr-user").textContent = user ? `Signed in as ${user}` : "";
+    $("btn-logout").classList.toggle("hidden", !authRequired);
+  }
+
+  $("login-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("login-error").classList.add("hidden");
+    try {
+      const res = await api("/api/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: $("login-user").value, password: $("login-pass").value }),
+      });
+      showApp(res.user, true);
+      await refreshAll();
+    } catch (err) {
+      $("login-error").textContent = err.message;
+      $("login-error").classList.remove("hidden");
+    }
+  });
+
+  $("btn-logout").addEventListener("click", async () => {
+    await api("/api/logout", { method: "POST" });
+    $("login-pass").value = "";
+    showLogin();
+  });
+
+  // --- Tabs ---
+  function switchTab(tab) {
+    currentTab = tab;
+    document.querySelectorAll("#main-tabs button").forEach((b) => {
+      b.classList.toggle("active", b.dataset.tab === tab);
+    });
+    document.querySelectorAll(".tab-panel").forEach((p) => {
+      p.classList.toggle("hidden", p.id !== `tab-${tab}`);
+    });
+    if (tab === "traps") refreshTraps();
+    if (tab === "mib") loadMibGuide();
+    if (tab === "wizard") { loadMibStatus(); loadGlobalSnmp(); }
+    if (tab === "inspector") refreshEngines();
+  }
+
+  document.querySelectorAll("#main-tabs button").forEach((b) => {
+    b.addEventListener("click", () => switchTab(b.dataset.tab));
+  });
+  $("btn-open-wizard").addEventListener("click", () => { switchTab("wizard"); goWizardStep(1); });
+  $("btn-refresh-all").addEventListener("click", () => refreshAll());
+
+  // --- Dashboard (Infra + Operational) ---
+  async function refreshDashboard() {
+    const data = await api("/api/dashboard");
+    dashboardData = data;
+    const inf = data.infra;
+    const op = data.operational;
+
+    $("hdr-vendor").textContent = inf.active_mibs.length
+      ? `Active MIBs: ${inf.active_mibs.length} file(s)`
+      : "No Vendor MIB Loaded";
+
+    $("infra-kpis").innerHTML = `
+      <div class="kpi"><div class="label">Total Devices</div><div class="val">${inf.total_devices}</div></div>
+      <div class="kpi ok"><div class="label">Talking (Healthy)</div><div class="val">${inf.healthy_devices}</div></div>
+      <div class="kpi ${inf.unreachable_devices ? "bad" : ""}"><div class="label">Unreachable / Error</div><div class="val">${inf.unreachable_devices}</div></div>
+      <div class="kpi"><div class="label">Pending First Poll</div><div class="val">${inf.never_polled}</div></div>
+      <div class="kpi"><div class="label">Traps (24h)</div><div class="val">${inf.traps_24h}</div></div>
+    `;
+
+    renderTable($("infra-devices"), [
+      { label: "Status", render: (d) => d.last_ok === true ? pill("Healthy", "ok") : (d.last_ok === false ? pill("Issue", "bad") : pill("Pending", "warn")) },
+      { label: "Device", render: (d) => `<strong>${esc(d.name || d.sys_name || d.ip)}</strong><div class="muted mono">${esc(d.ip)}</div>` },
+      { label: "Model / SysName", render: (d) => `${esc(d.vendor_model || "—")}<div class="muted">${esc(d.sys_name || d.sys_descr || "")}</div>` },
+      { label: "SNMP Profile", render: (d) => d.use_global ? pill("Global") : pill(`Custom (${esc((d.snmp && d.snmp.version) || "v2c")})`, "warn") },
+      { label: "Poll Freq", render: (d) => d.poll_interval > 0 ? `${d.poll_interval}s` : "Manual" },
+      { label: "Interfaces", render: (d) => d.if_total ? `${pill(d.if_up + " up", "ok")} ${d.if_down ? pill(d.if_down + " down", "bad") : ""}` : "—" },
+      { label: "Last Poll", render: (d) => `${esc(localTime(d.last_poll))}${d.last_error ? `<div class="muted" style="color:#fca5a5;">${esc(d.last_error)}</div>` : ""}` },
+      { label: "Actions", render: (d) => `
+        <div class="row">
+          <button class="btn sm" onclick="pollDeviceNow('${esc(d.ip)}')">Poll</button>
+          <button class="btn sm" onclick="inspectDevice('${esc(d.ip)}')">Inspect</button>
+          <button class="btn sm danger" onclick="removeDevice('${esc(d.ip)}')">Remove</button>
+        </div>` },
+    ], data.devices, "No devices configured yet. Click '+ Setup Wizard' to add one.");
+
+    // Operational tab
+    $("op-kpis").innerHTML = `
+      <div class="kpi ${op.unreachable.length ? "bad" : "ok"}"><div class="label">Unreachable Devices</div><div class="val">${op.unreachable.length}</div></div>
+      <div class="kpi ${op.interfaces_down.length ? "bad" : "ok"}"><div class="label">Interfaces Down</div><div class="val">${op.interfaces_down.length}</div></div>
+      <div class="kpi ${op.flapping_interfaces.length ? "warn" : "ok"}"><div class="label">Flapping Interfaces</div><div class="val">${op.flapping_interfaces.length}</div></div>
+      <div class="kpi ${op.trap_alerts.length ? "warn" : "ok"}"><div class="label">Peer / Link Alerts (24h)</div><div class="val">${op.trap_alerts.length}</div></div>
+      <div class="kpi ${op.engine_issues.length ? "bad" : "ok"}"><div class="label">SNMPv3 Auth Errors</div><div class="val">${op.engine_issues.length}</div></div>
+    `;
+
+    renderTable($("op-unreachable"), [
+      { label: "Device", render: (r) => `<strong>${esc(r.device)}</strong> <span class="muted mono">${esc(r.ip)}</span>` },
+      { label: "Error", key: "error" },
+      { label: "Last Poll", render: (r) => esc(localTime(r.last_poll)) },
+    ], op.unreachable, "All polled devices are reachable.");
+
+    renderTable($("op-if-down"), [
+      { label: "Device", render: (r) => `<strong>${esc(r.device)}</strong> <span class="muted mono">${esc(r.ip)}</span>` },
+      { label: "Interface", key: "if_descr" },
+      { label: "Index", key: "if_index", mono: true },
+      { label: "State", render: () => pill("Admin Up / Oper Down", "bad") },
+    ], op.interfaces_down, "No admin-up interfaces are down.");
+
+    renderTable($("op-flapping"), [
+      { label: "Device", render: (r) => `<strong>${esc(r.device)}</strong> <span class="muted mono">${esc(r.ip)}</span>` },
+      { label: "Interface", key: "if_descr" },
+      { label: "Flaps", render: (r) => pill(String(r.flap_count), "warn") },
+      { label: "Last Change", render: (r) => esc(localTime(r.last_change)) },
+    ], op.flapping_interfaces, "No flapping interfaces detected.");
+
+    renderTable($("op-traps"), [
+      { label: "Time", render: (r) => esc(localTime(r.time)) },
+      { label: "Device", render: (r) => `<strong>${esc(r.device)}</strong> <span class="muted mono">${esc(r.ip)}</span>` },
+      { label: "Alert", render: (r) => `<strong>${esc(r.trap_name)}</strong><div class="muted mono">${esc(r.trap_oid)}</div>` },
+      { label: "Details", render: (r) => (r.details || []).map((d) => `<div>${esc(d.name)}: ${esc(d.value)}</div>`).join("") },
+    ], op.trap_alerts, "No down/degraded/peer trap alerts in the last 24h.");
+
+    renderTable($("op-engines"), [
+      { label: "Device", render: (r) => `<strong>${esc(r.device)}</strong> <span class="muted mono">${esc(r.ip)}</span>` },
+      { label: "Kind", key: "kind" },
+      { label: "User", key: "user", mono: true },
+      { label: "Status", render: (r) => pill(r.status, "bad") },
+      { label: "Count", key: "count" },
+      { label: "Last Seen", render: (r) => esc(localTime(r.last_seen)) },
+    ], op.engine_issues, "No SNMPv3 engine or authentication errors.");
+
+    // Sync device dropdowns
+    const opts = data.devices.map((d) => `<option value="${esc(d.ip)}">${esc(d.name || d.ip)} (${esc(d.ip)})</option>`).join("");
+    const prevFilter = $("trap-filter").value;
+    $("trap-filter").innerHTML = `<option value="">All devices</option>${opts}`;
+    $("trap-filter").value = prevFilter;
+    const prevInsp = $("insp-device-select").value;
+    $("insp-device-select").innerHTML = `<option value="">-- Custom / Manual --</option>${opts}`;
+    $("insp-device-select").value = prevInsp;
+  }
+
+  window.pollDeviceNow = async (ip) => {
+    await api("/api/device/poll", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ip }),
+    });
+    await refreshDashboard();
+  };
+
+  window.removeDevice = async (ip) => {
+    if (!confirm(`Remove device ${ip}?`)) return;
+    await api("/api/devices/remove", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ip }),
+    });
+    await refreshDashboard();
+  };
+
+  window.inspectDevice = (ip) => {
+    $("insp-ip").value = ip;
+    $("insp-device-select").value = ip;
+    switchTab("inspector");
+    runInspector("/api/connect");
+  };
+
+  // --- Traps ---
+  async function refreshTraps() {
+    const ip = $("trap-filter").value;
+    const q = ip ? `?ip=${encodeURIComponent(ip)}` : "";
+    const traps = await api(`/api/traps${q}`);
+    renderTable($("out-traps"), [
+      { label: "Time", render: (t) => esc(localTime(t.time)) },
+      { label: "Device", render: (t) => esc(t.source_ip) },
+      { label: "Trap", render: (t) => `<strong>${esc(t.trap_name)}</strong><div class="muted mono">${esc(t.trap_oid)}</div>` +
+          (t.version === "v3" ? `<div class="muted mono">v3 · ${esc(t.user)} · ${esc(t.engine_id)}</div>` : "") },
+      { label: "Details", render: (t) => (t.details || []).map((d) => `<div>${esc(d.name)}: ${esc(d.value)}</div>`).join("") },
+    ], traps, "No traps received yet.");
+  }
+  $("trap-filter").addEventListener("change", refreshTraps);
+  $("btn-refresh-traps").addEventListener("click", refreshTraps);
+
+  // --- Inspector ---
+  $("insp-device-select").addEventListener("change", () => {
+    if ($("insp-device-select").value) $("insp-ip").value = $("insp-device-select").value;
+  });
+
+  async function runInspector(endpoint) {
+    const ip = $("insp-ip").value.trim();
+    if (!ip) return;
+    $("insp-status").innerHTML = `<div class="notice">Querying ${esc(ip)}...</div>`;
+    try {
+      const res = await api(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ip }),
+      });
+      if (endpoint === "/api/connect") {
+        $("insp-status").innerHTML = res.connected
+          ? `<div class="notice ok">Connected to ${esc(res.system.sysName || ip)} — ${esc(res.system.sysObjectID || "")} (uptime ${esc(res.system.uptime || "")})</div>`
+          : `<div class="notice bad">${esc(res.error || "Connection failed")}</div>`;
+        $("insp-output").innerHTML = "";
+        await refreshEngines();
+        return;
+      }
+      if (endpoint === "/api/device/interfaces") {
+        renderTable($("insp-output"), [
+          { label: "Index", key: "ifIndex", mono: true },
+          { label: "Name", key: "ifDescr" },
+          { label: "Admin", key: "ifAdminStatus" },
+          { label: "Oper", key: "ifOperStatus" },
+          { label: "Speed", key: "ifSpeed" },
+          { label: "In Octets", key: "ifInOctets", mono: true },
+          { label: "Out Octets", key: "ifOutOctets", mono: true },
+        ], res, "No interfaces returned.");
+      } else {
+        renderTable($("insp-output"), [
+          { label: "Name", key: "name" },
+          { label: "OID", key: "oid", mono: true },
+          { label: "Value", key: "value" },
+        ], res, "No values returned.");
+      }
+      $("insp-status").innerHTML = "";
+    } catch (err) {
+      $("insp-status").innerHTML = `<div class="notice bad">${esc(err.message)}</div>`;
+    }
+  }
+
+  async function refreshEngines() {
+    const engines = await api("/api/engines");
+    renderTable($("insp-engines"), [
+      { label: "Device", key: "source_ip", mono: true },
+      { label: "Seen In", key: "kind" },
+      { label: "Engine ID", render: (e) => `<span class="mono">${esc(e.engine_id)}</span><div class="muted">${esc(e.description)}</div>` },
+      { label: "User", key: "user", mono: true },
+      { label: "Status", render: (e) => pill(e.status, e.status === "ok" ? "ok" : "bad") },
+      { label: "Count", key: "count" },
+      { label: "Last Seen", render: (e) => esc(localTime(e.last_seen)) },
+    ], engines, "No SNMPv3 engines recorded yet.");
+  }
+
+  $("btn-insp-connect").addEventListener("click", () => runInspector("/api/connect"));
+  $("btn-insp-system").addEventListener("click", () => runInspector("/api/device/system"));
+  $("btn-insp-interfaces").addEventListener("click", () => runInspector("/api/device/interfaces"));
+  $("btn-insp-vendor").addEventListener("click", () => runInspector("/api/device/vendor"));
+
+  // --- Wizard ---
+  window.goWizardStep = (n) => {
+    document.querySelectorAll(".wizard-step-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.wstep === String(n));
+    });
+    [1, 2, 3].forEach((i) => {
+      $(`wstep-${i}`).classList.toggle("hidden", i !== n);
+    });
+  };
+  document.querySelectorAll(".wizard-step-btn").forEach((b) => {
+    b.addEventListener("click", () => goWizardStep(Number(b.dataset.wstep)));
+  });
+
+  async function loadMibStatus() {
+    const data = await api("/api/mibs");
+    $("mib-wizard-status").innerHTML = `<div class="notice ok">Loaded <strong>${data.node_count}</strong> definitions (${data.trap_count} traps) across <strong>${data.loaded_files.length}</strong> MIB file(s). Vendor prefixes: <span class="mono">${esc(data.vendor_prefixes.join(", ") || "none")}</span></div>`;
+    const activeSet = new Set(data.active || []);
+    renderTable($("mib-files-list"), [
+      { label: "MIB Package / File", key: "name", mono: true },
+      { label: "Status", render: (r) => activeSet.has(r.name) ? pill("Active Vendor", "ok") : pill("Inactive") },
+      { label: "Actions", render: (r) => `
+        <div class="row">
+          <button class="btn sm primary" onclick="activateMib('${esc(r.name)}')">Use Only This Vendor</button>
+          <button class="btn sm danger" onclick="deleteMib('${esc(r.name)}')">Delete</button>
+        </div>` },
+    ], data.available.map((name) => ({ name })), "No MIB files in VendorMIB/. Upload one above.");
+  }
+
+  window.activateMib = async (filename) => {
+    await api("/api/mibs/activate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ files: [filename] }),
+    });
+    await loadMibStatus();
+    await refreshDashboard();
+  };
+
+  window.deleteMib = async (filename) => {
+    if (!confirm(`Delete MIB file ${filename}?`)) return;
+    await api("/api/mibs/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ filename }),
+    });
+    await loadMibStatus();
+    await refreshDashboard();
+  };
+
+  $("btn-mib-upload").addEventListener("click", async () => {
+    const file = $("mib-file-input").files[0];
+    if (!file) return;
+    const buf = await file.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    let binary = "";
+    for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+    try {
+      await api("/api/mibs/upload", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          filename: file.name,
+          content_base64: btoa(binary),
+          activate_only: $("mib-activate-only").checked,
+        }),
+      });
+      await loadMibStatus();
+      await refreshDashboard();
+    } catch (err) {
+      $("mib-wizard-status").innerHTML = `<div class="notice bad">${esc(err.message)}</div>`;
+    }
+  });
+
+  function toggleGlobalFields() {
+    const v3 = $("g-version").value === "v3";
+    $("g-v2-fields").classList.toggle("hidden", v3);
+    $("g-v3-fields").classList.toggle("hidden", !v3);
+  }
+  $("g-version").addEventListener("change", toggleGlobalFields);
+
+  async function loadGlobalSnmp() {
+    const g = await api("/api/settings/snmp");
+    $("g-version").value = g.version || "v2c";
+    $("g-port").value = g.port || 161;
+    $("g-interval").value = g.poll_interval ?? 60;
+    $("g-community").value = g.community || "public";
+    $("g-timeout").value = g.timeout || 2;
+    $("g-v3-user").value = g.user || "";
+    $("g-v3-level").value = g.level || "noAuthNoPriv";
+    $("g-v3-auth-proto").value = g.auth_protocol || "SHA";
+    $("g-v3-priv-proto").value = g.priv_protocol || "AES";
+    $("d-interval").value = g.poll_interval ?? 60;
+    toggleGlobalFields();
+  }
+
+  $("btn-save-global-snmp").addEventListener("click", async () => {
+    try {
+      await api("/api/settings/snmp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          version: $("g-version").value,
+          port: Number($("g-port").value),
+          poll_interval: Number($("g-interval").value),
+          community: $("g-community").value,
+          timeout: Number($("g-timeout").value),
+          user: $("g-v3-user").value,
+          level: $("g-v3-level").value,
+          auth_protocol: $("g-v3-auth-proto").value,
+          auth_password: $("g-v3-auth-pass").value,
+          priv_protocol: $("g-v3-priv-proto").value,
+          priv_password: $("g-v3-priv-pass").value,
+        }),
+      });
+      $("g-snmp-status").innerHTML = `<div class="notice ok">Global SNMP settings saved.</div>`;
+    } catch (err) {
+      $("g-snmp-status").innerHTML = `<div class="notice bad">${esc(err.message)}</div>`;
+    }
+  });
+
+  function toggleDeviceCustomFields() {
+    const custom = $("d-use-global").value === "false";
+    $("d-custom-fields").classList.toggle("hidden", !custom);
+    const v3 = $("d-version").value === "v3";
+    $("d-v2-fields").classList.toggle("hidden", v3);
+    $("d-v3-fields").classList.toggle("hidden", !v3);
+  }
+  $("d-use-global").addEventListener("change", toggleDeviceCustomFields);
+  $("d-version").addEventListener("change", toggleDeviceCustomFields);
+
+  function deviceSnmpPayload() {
+    if ($("d-use-global").value === "true") return { use_global: true };
+    return {
+      version: $("d-version").value,
+      port: Number($("d-port").value),
+      timeout: Number($("d-timeout").value),
+      community: $("d-community").value,
+      user: $("d-v3-user").value,
+      level: $("d-v3-level").value,
+      auth_protocol: $("d-v3-auth-proto").value,
+      auth_password: $("d-v3-auth-pass").value,
+      priv_protocol: $("d-v3-priv-proto").value,
+      priv_password: $("d-v3-priv-pass").value,
+    };
+  }
+
+  $("btn-tshoot").addEventListener("click", async () => {
+    const ip = $("d-ip").value.trim();
+    if (!ip) return;
+    $("tshoot-results").innerHTML = `<div class="notice">Running reachability, port, and SNMP diagnostics for ${esc(ip)}...</div>`;
+    try {
+      const res = await api("/api/tshoot", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ip, snmp: deviceSnmpPayload() }),
+      });
+      const rows = (res.steps || []).map((s) => `
+        <div class="tshoot-step">
+          <div><strong>${esc(s.label)}</strong><div class="muted">${esc(s.detail)}</div></div>
+          <div>${pill(s.status.toUpperCase(), s.status === "pass" ? "ok" : (s.status === "warn" ? "warn" : "bad"))}</div>
+        </div>`).join("");
+      const sysInfo = res.system
+        ? `<div class="notice ok" style="margin-top:8px;">System: <strong>${esc(res.system.sysName || ip)}</strong> · ${esc(res.system.sysObjectID || "")} · Uptime ${esc(res.system.uptime || "")}</div>`
+        : "";
+      $("tshoot-results").innerHTML = `<div style="border:1px solid var(--border); border-radius:8px; overflow:hidden;">${rows}</div>${sysInfo}`;
+      if (res.system && res.system.sysName && !$("d-name").value.trim()) {
+        $("d-name").value = res.system.sysName;
+      }
+    } catch (err) {
+      $("tshoot-results").innerHTML = `<div class="notice bad">${esc(err.message)}</div>`;
+    }
+  });
+
+  $("btn-save-device").addEventListener("click", async () => {
+    const ip = $("d-ip").value.trim();
+    if (!ip) return;
+    const useGlobal = $("d-use-global").value === "true";
+    try {
+      await api("/api/devices", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ip,
+          name: $("d-name").value.trim(),
+          poll_interval: Number($("d-interval").value),
+          use_global: useGlobal,
+          snmp: useGlobal ? {} : deviceSnmpPayload(),
+          enabled: true,
+          poll_now: true,
+        }),
+      });
+      $("tshoot-results").innerHTML = `<div class="notice ok">Device ${esc(ip)} saved and polled. Switching to Infra Dashboard...</div>`;
+      await refreshDashboard();
+      setTimeout(() => switchTab("infra"), 600);
+    } catch (err) {
+      $("tshoot-results").innerHTML = `<div class="notice bad">${esc(err.message)}</div>`;
+    }
+  });
+
+  // --- MIB Guide ---
+  async function loadMibGuide() {
+    const data = await api("/api/mib");
+    mibEntries = data.entries || [];
+    renderMibGuide();
+  }
+  function renderMibGuide() {
+    const q = $("mib-search").value.trim().toLowerCase();
+    const filtered = q
+      ? mibEntries.filter((e) => e.name.toLowerCase().includes(q) || e.oid.includes(q) || e.description.toLowerCase().includes(q))
+      : mibEntries;
+    renderTable($("mib-guide-out"), [
+      { label: "Name", key: "name" },
+      { label: "Kind", key: "kind" },
+      { label: "OID", key: "oid", mono: true },
+      { label: "Description", key: "description" },
+    ], filtered.slice(0, 300), "No matching MIB entries.");
+  }
+  $("mib-search").addEventListener("input", renderMibGuide);
+
+  async function refreshAll() {
+    await refreshDashboard();
+    if (currentTab === "traps") await refreshTraps();
+  }
+
+  setInterval(() => {
+    if ($("app-view").classList.contains("hidden")) return;
+    if (currentTab === "traps" && $("trap-auto").checked) refreshTraps().catch(() => {});
+    if (currentTab === "infra" || currentTab === "operational") refreshDashboard().catch(() => {});
+  }, 5000);
+
+  // Boot
+  (async () => {
+    try {
+      const me = await api("/api/me");
+      if (me.auth_required && !me.authenticated) {
+        showLogin();
+        return;
+      }
+      showApp(me.user, me.auth_required);
+      await refreshAll();
+    } catch {
+      showLogin();
+    }
+  })();
+})();
+</script>
+</body>
+</html>

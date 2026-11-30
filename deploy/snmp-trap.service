@@ -1,0 +1,17 @@
+[Unit]
+Description=SNMP trap receiver and NMS web UI
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=umair
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+WorkingDirectory=/home/umair/SNMP
+EnvironmentFile=/home/umair/SNMP/snmp.env
+ExecStart=/usr/bin/python3 /home/umair/SNMP/trap_server.py --trap-port 162 --http-host 0.0.0.0 --http-port 8081 --tls-cert /home/umair/SNMP/cert.pem --tls-key /home/umair/SNMP/key.pem --community ${TRAP_COMMUNITY} --device-community ${DEVICE_COMMUNITY} --db /home/umair/SNMP/traps.db
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
