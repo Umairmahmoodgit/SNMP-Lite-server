@@ -447,6 +447,12 @@ class RevampWorkflowTests(unittest.TestCase):
         self.assertEqual(metrics[-1]["if_up"], 1)
         self.assertEqual(metrics[-1]["if_down"], 0)
 
+        st, _, detail = self._req("GET", "/api/device/detail?ip=127.0.0.1", cookie=cookie)
+        self.assertEqual(st, 200)
+        self.assertEqual(detail["device"]["ip"], "127.0.0.1")
+        self.assertGreaterEqual(len(detail["metrics"]), 2)
+        self.assertEqual(len(detail["interfaces"]), 1)
+
 
 class AccountSetupTests(unittest.TestCase):
     def setUp(self):

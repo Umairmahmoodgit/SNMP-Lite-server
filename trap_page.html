@@ -437,31 +437,51 @@
   <main>
     <!-- TAB: INFRA -->
     <section id="tab-infra" class="tab-panel">
-      <div class="hero-banner">
-        <div>
-          <h2 style="margin:0 0 4px; font-size:16px;">Live Infrastructure Telemetry</h2>
-          <div class="muted">Continuous SNMPv2c/v3 polling, interface flap detection, and real-time trap ingestion.</div>
+      <div id="infra-list-view">
+        <div class="hero-banner">
+          <div>
+            <h2 style="margin:0 0 4px; font-size:16px;">Live Infrastructure Telemetry</h2>
+            <div class="muted">Click any device to view its CPU, memory, and interface graphs.</div>
+          </div>
+          <svg class="hero-graphic" viewBox="0 0 280 76" fill="none" aria-hidden="true">
+            <rect x="6" y="20" width="54" height="36" rx="7" fill="var(--surface-2)" stroke="var(--ok)" stroke-width="1.5"/>
+            <text x="33" y="42" text-anchor="middle" fill="var(--text)" font-size="11" font-family="sans-serif">Devices</text>
+            <path d="M62 32 H112" stroke="var(--accent)" stroke-width="2" class="flow-line"/>
+            <path d="M112 44 H62" stroke="var(--ok)" stroke-width="2" class="flow-line"/>
+            <rect x="114" y="14" width="64" height="48" rx="8" fill="var(--surface-2)" stroke="var(--accent)" stroke-width="1.8"/>
+            <text x="146" y="36" text-anchor="middle" fill="var(--accent)" font-size="11" font-weight="600" font-family="sans-serif">SNMP</text>
+            <text x="146" y="50" text-anchor="middle" fill="var(--muted)" font-size="9" font-family="sans-serif">161 / 162</text>
+            <path d="M180 38 H220" stroke="var(--accent)" stroke-width="2" class="flow-line"/>
+            <rect x="222" y="20" width="52" height="36" rx="7" fill="var(--surface-2)" stroke="var(--warn)" stroke-width="1.5"/>
+            <text x="248" y="42" text-anchor="middle" fill="var(--text)" font-size="11" font-family="sans-serif">Alerts</text>
+          </svg>
         </div>
-        <svg class="hero-graphic" viewBox="0 0 280 76" fill="none" aria-hidden="true">
-          <rect x="6" y="20" width="54" height="36" rx="7" fill="var(--surface-2)" stroke="var(--ok)" stroke-width="1.5"/>
-          <text x="33" y="42" text-anchor="middle" fill="var(--text)" font-size="11" font-family="sans-serif">Devices</text>
-          <path d="M62 32 H112" stroke="var(--accent)" stroke-width="2" class="flow-line"/>
-          <path d="M112 44 H62" stroke="var(--ok)" stroke-width="2" class="flow-line"/>
-          <rect x="114" y="14" width="64" height="48" rx="8" fill="var(--surface-2)" stroke="var(--accent)" stroke-width="1.8"/>
-          <text x="146" y="36" text-anchor="middle" fill="var(--accent)" font-size="11" font-weight="600" font-family="sans-serif">SNMP</text>
-          <text x="146" y="50" text-anchor="middle" fill="var(--muted)" font-size="9" font-family="sans-serif">161 / 162</text>
-          <path d="M180 38 H220" stroke="var(--accent)" stroke-width="2" class="flow-line"/>
-          <rect x="222" y="20" width="52" height="36" rx="7" fill="var(--surface-2)" stroke="var(--warn)" stroke-width="1.5"/>
-          <text x="248" y="42" text-anchor="middle" fill="var(--text)" font-size="11" font-family="sans-serif">Alerts</text>
-        </svg>
+        <div class="kpis" id="infra-kpis"></div>
+        <div class="card">
+          <div class="card-header">
+            <h2>Managed Infrastructure</h2>
+            <span class="muted">Devices are polled automatically on their configured interval.</span>
+          </div>
+          <div id="infra-devices" class="table-wrap"></div>
+        </div>
       </div>
-      <div class="kpis" id="infra-kpis"></div>
-      <div class="card">
-        <div class="card-header">
-          <h2>Polled Telemetry Graphs</h2>
-          <select id="metrics-device-select" style="width:auto;">
-            <option value="">All devices (recent samples)</option>
-          </select>
+
+      <!-- Per-Device Telemetry Page -->
+      <div id="infra-device-view" class="hidden">
+        <div class="card">
+          <div class="card-header">
+            <div class="row">
+              <button class="btn sm" id="btn-back-infra">&larr; Back to Infra</button>
+              <div>
+                <h2 id="dev-detail-title" style="margin:0;">Device</h2>
+                <div id="dev-detail-sub" class="muted"></div>
+              </div>
+            </div>
+            <div class="row">
+              <span id="dev-detail-status"></span>
+              <button class="btn sm primary" id="btn-dev-poll-now">Poll Now</button>
+            </div>
+          </div>
         </div>
         <div class="charts-grid">
           <div class="chart-card">
@@ -477,13 +497,10 @@
             <div id="chart-if"></div>
           </div>
         </div>
-      </div>
-      <div class="card">
-        <div class="card-header">
-          <h2>Managed Infrastructure</h2>
-          <span class="muted">Devices are polled automatically on their configured interval.</span>
+        <div class="card">
+          <div class="card-header"><h2>Polled Interfaces</h2></div>
+          <div id="dev-detail-interfaces" class="table-wrap"></div>
         </div>
-        <div id="infra-devices" class="table-wrap"></div>
       </div>
     </section>
 
@@ -992,7 +1009,7 @@
 
     renderTable($("infra-devices"), [
       { label: "Status", render: (d) => d.last_ok === true ? pill("Healthy", "ok") : (d.last_ok === false ? pill("Issue", "bad") : pill("Pending", "warn")) },
-      { label: "Device", render: (d) => `<strong>${esc(d.name || d.sys_name || d.ip)}</strong><div class="muted mono">${esc(d.ip)}</div>` },
+      { label: "Device", render: (d) => `<a href="#" onclick="openDevicePage('${esc(d.ip)}'); return false;"><strong>${esc(d.name || d.sys_name || d.ip)}</strong></a><div class="muted mono">${esc(d.ip)}</div>` },
       { label: "Model / SysName", render: (d) => `${esc(d.vendor_model || "—")}<div class="muted">${esc(d.sys_name || d.sys_descr || "")}</div>` },
       { label: "SNMP Profile", render: (d) => d.use_global ? pill("Global") : pill(`Custom (${esc((d.snmp && d.snmp.version) || "v2c")})`, "warn") },
       { label: "Poll Freq", render: (d) => d.poll_interval > 0 ? `${d.poll_interval}s` : "Manual" },
@@ -1000,6 +1017,7 @@
       { label: "Last Poll", render: (d) => `${esc(localTime(d.last_poll))}${d.last_error ? `<div class="muted" style="color:#fca5a5;">${esc(d.last_error)}</div>` : ""}` },
       { label: "Actions", render: (d) => `
         <div class="row">
+          <button class="btn sm primary" onclick="openDevicePage('${esc(d.ip)}')">Graphs</button>
           <button class="btn sm" onclick="pollDeviceNow('${esc(d.ip)}')">Poll</button>
           <button class="btn sm" onclick="inspectDevice('${esc(d.ip)}')">Inspect</button>
           <button class="btn sm danger" onclick="removeDevice('${esc(d.ip)}')">Remove</button>
@@ -1059,11 +1077,29 @@
     const prevInsp = $("insp-device-select").value;
     $("insp-device-select").innerHTML = `<option value="">-- Custom / Manual --</option>${opts}`;
     $("insp-device-select").value = prevInsp;
-    const prevMet = $("metrics-device-select").value;
-    $("metrics-device-select").innerHTML = `<option value="">All devices (recent samples)</option>${opts}`;
-    $("metrics-device-select").value = prevMet;
-    await refreshMetrics();
+    if (selectedDeviceIp) await loadDevicePage(selectedDeviceIp);
   }
+
+  let selectedDeviceIp = null;
+
+  window.openDevicePage = async (ip) => {
+    selectedDeviceIp = ip;
+    $("infra-list-view").classList.add("hidden");
+    $("infra-device-view").classList.remove("hidden");
+    await loadDevicePage(ip);
+  };
+
+  $("btn-back-infra").addEventListener("click", () => {
+    selectedDeviceIp = null;
+    $("infra-device-view").classList.add("hidden");
+    $("infra-list-view").classList.remove("hidden");
+  });
+
+  $("btn-dev-poll-now").addEventListener("click", async () => {
+    if (!selectedDeviceIp) return;
+    await pollDeviceNow(selectedDeviceIp);
+    await loadDevicePage(selectedDeviceIp);
+  });
 
   function renderLineChart(el, seriesA, colorA, seriesB = null, colorB = null, maxFixed = null) {
     const validA = seriesA.filter((v) => v != null && !Number.isNaN(v));
@@ -1105,10 +1141,14 @@
     el.innerHTML = `<svg class="chart-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">${grid}${lineA}${lineB}</svg>`;
   }
 
-  async function refreshMetrics() {
-    const ip = $("metrics-device-select").value;
-    const q = ip ? `?ip=${encodeURIComponent(ip)}&limit=60` : "?limit=60";
-    const rows = await api(`/api/metrics${q}`);
+  async function loadDevicePage(ip) {
+    const data = await api(`/api/device/detail?ip=${encodeURIComponent(ip)}&limit=60`);
+    const d = data.device;
+    const rows = data.metrics || [];
+    $("dev-detail-title").textContent = `${d.name || d.sys_name || d.ip} (${d.ip})`;
+    $("dev-detail-sub").textContent = `${d.vendor_model || d.sys_descr || "Device"} · Poll every ${d.poll_interval}s · Last poll: ${localTime(d.last_poll)}`;
+    $("dev-detail-status").innerHTML = d.last_ok === true ? pill("Healthy", "ok") : (d.last_ok === false ? pill("Issue", "bad") : pill("Pending", "warn"));
+
     const cpus = rows.map((r) => r.cpu_pct);
     const mems = rows.map((r) => r.mem_pct);
     const ups = rows.map((r) => r.if_up);
@@ -1125,8 +1165,17 @@
     renderLineChart($("chart-cpu"), cpus, "var(--accent)", null, null, 100);
     renderLineChart($("chart-mem"), mems, "var(--warn)", null, null, 100);
     renderLineChart($("chart-if"), ups, "var(--ok)", downs, "var(--bad)", null);
+
+    renderTable($("dev-detail-interfaces"), [
+      { label: "Index", key: "if_index", mono: true },
+      { label: "Interface", key: "if_descr" },
+      { label: "Admin", render: (r) => r.admin_status === 1 ? pill("Up", "ok") : pill("Down") },
+      { label: "Oper", render: (r) => r.oper_status === 1 ? pill("Up", "ok") : pill("Down", "bad") },
+      { label: "Flaps", render: (r) => r.flap_count > 0 ? pill(String(r.flap_count), "warn") : "0" },
+      { label: "In Octets", key: "in_octets", mono: true },
+      { label: "Out Octets", key: "out_octets", mono: true },
+    ], data.interfaces || [], "No interfaces polled yet.");
   }
-  $("metrics-device-select").addEventListener("change", () => refreshMetrics().catch(() => {}));
 
   window.pollDeviceNow = async (ip) => {
     await api("/api/device/poll", {

@@ -703,6 +703,27 @@ class TrapStore:
             for ip, ts, cpu_pct, mem_pct, if_up, if_down in reversed(rows)
         ]
 
+    def device_interfaces(self, ip):
+        with self.lock:
+            rows = self.db.execute(
+                "SELECT if_index, if_descr, admin_status, oper_status, in_octets, out_octets, flap_count, last_seen "
+                "FROM interface_snapshots WHERE ip = ? ORDER BY if_index",
+                (ip,),
+            ).fetchall()
+        return [
+            {
+                "if_index": idx,
+                "if_descr": descr,
+                "admin_status": admin,
+                "oper_status": oper,
+                "in_octets": in_oct,
+                "out_octets": out_oct,
+                "flap_count": flaps,
+                "last_seen": datetime.fromtimestamp(last_seen, timezone.utc).isoformat() if last_seen else None,
+            }
+            for idx, descr, admin, oper, in_oct, out_oct, flaps, last_seen in rows
+        ]
+
     def dashboard(self, mib_tree, now=None):
         now = now or datetime.now(timezone.utc).timestamp()
         cutoff_24h = now - 86400
@@ -1266,6 +1287,32 @@ def poll_cpu_mem(client):
         except SnmpError:
             pass
 
+    if cpu_pct is None or mem_pct is None:
+        prefixes = MIBS.enterprise_prefixes()
+        if prefixes:
+            for oid, node in MIBS.nodes.items():
+                if node["kind"] != "OBJECT-TYPE":
+                    continue
+                if not any(oid[: len(p)] == p for p in prefixes):
+                    continue
+                lname = node["name"].lower()
+                want_cpu = cpu_pct is None and "cpu" in lname and ("util" in lname or "usage" in lname or "pct" in lname or "load" in lname)
+                want_mem = mem_pct is None and "mem" in lname and ("util" in lname or "usage" in lname or "pct" in lname)
+                if not want_cpu and not want_mem:
+                    continue
+                try:
+                    vals = [float(v) for _, v in client.walk(oid) if isinstance(v, (int, float)) and 0 <= v <= 100]
+                    if vals:
+                        avg = round(sum(vals) / len(vals), 1)
+                        if want_cpu:
+                            cpu_pct = avg
+                        if want_mem:
+                            mem_pct = avg
+                except SnmpError:
+                    continue
+                if cpu_pct is not None and mem_pct is not None:
+                    break
+
     return cpu_pct, mem_pct
 
 
@@ -1508,6 +1555,20 @@ def make_handler(store, page, config):
                 except ValueError:
                     return self._json({"error": "bad request"}, 400)
                 return self._json(store.metrics(ip or None, limit))
+            if url.path == "/api/device/detail":
+                try:
+                    ip = _valid_ip(query.get("ip", [""])[0])
+                    limit = min(int(query.get("limit", ["60"])[0]), 500)
+                except ValueError:
+                    return self._json({"error": "bad request"}, 400)
+                dev = next((d for d in store.devices() if d["ip"] == ip), None)
+                if not dev:
+                    return self._json({"error": "device not found"}, 404)
+                return self._json({
+                    "device": dev,
+                    "metrics": store.metrics(ip, limit),
+                    "interfaces": store.device_interfaces(ip),
+                })
             if url.path == "/api/traps":
                 try:
                     ip = query.get("ip", [""])[0].strip()
