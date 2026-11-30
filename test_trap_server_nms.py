@@ -430,9 +430,10 @@ class RevampWorkflowTests(unittest.TestCase):
         self.assertEqual(len(dash["operational"]["flapping_interfaces"]), 1)
 
         # Verify time-series metrics recorded for graphs
+        import time
         self.store.record_poll_result(
             "127.0.0.1",
-            1005.0,
+            time.time() + 1.0,
             True,
             interfaces=[{"ifIndex": 1, "ifDescr": "wan1", "ifAdminStatus": "1", "ifOperStatus": "1"}],
             cpu_pct=27.5,
