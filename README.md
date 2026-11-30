@@ -17,6 +17,25 @@ A lightweight, vendor-agnostic SNMP monitoring, trap receiver, and operations we
 
 ---
 
+## Screenshots
+
+### Infra Dashboard
+![Infra Dashboard](docs/screenshots/infra-dashboard.png)
+
+### Per-Device Telemetry Graphs (CPU, Active Memory, Rx/Tx Traffic, Interfaces)
+![Per-Device Graphs](docs/screenshots/device-graphs.png)
+
+### Operational Issues
+![Operational Issues](docs/screenshots/operational-issues.png)
+
+### 3-Step Setup Wizard
+![Setup Wizard](docs/screenshots/setup-wizard.png)
+
+### Illustrated How-To Guide
+![How-To Guide](docs/screenshots/howto-guide.png)
+
+---
+
 ## Installation
 
 **Requirements:** Python **3.8+** (no external packages or `pip install` required).

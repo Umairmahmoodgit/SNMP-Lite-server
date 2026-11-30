@@ -1774,7 +1774,12 @@
       }
       showApp(me.user, me.auth_required);
       await refreshAll();
-      if (validTabs.includes(hashTab)) switchTab(hashTab);
+      if (hashTab.startsWith("device=")) {
+        const ip = decodeURIComponent(hashTab.slice(7));
+        if (ip) await openDevicePage(ip);
+      } else if (validTabs.includes(hashTab)) {
+        switchTab(hashTab);
+      }
     } catch {
       showLogin();
     }
