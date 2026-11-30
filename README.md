@@ -24,7 +24,14 @@ A lightweight, vendor-agnostic SNMP monitoring, trap receiver, and operations we
 ```sh
 git clone https://github.com/Umairmahmoodgit/SNMP-Lite-server.git
 cd SNMP-Lite-server
+./install.sh
 ```
+
+`install.sh` automatically:
+- Verifies Python **3.8+**
+- Finds an available Web UI TCP port (starting at `8081`) and UDP trap port (`162` if root, `1162`+ otherwise)
+- Creates `snmp.env` (`chmod 600`) and generates a self-signed TLS certificate (`cert.pem` / `key.pem`) when `openssl` is available
+- Starts `trap_server.py` and opens the **Setup Wizard** (`/#wizard`) in your browser
 
 *(Optional)* Verify everything works locally with the built-in test suite:
 

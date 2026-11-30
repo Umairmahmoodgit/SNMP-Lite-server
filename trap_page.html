@@ -1400,6 +1400,8 @@
 
   // Boot
   (async () => {
+    const hashTab = (window.location.hash || "").replace(/^#/, "");
+    const validTabs = ["infra", "operational", "traps", "inspector", "wizard", "mib", "howto", "account"];
     try {
       const me = await api("/api/me");
       if (me.auth_required && !me.authenticated) {
@@ -1408,6 +1410,7 @@
       }
       showApp(me.user, me.auth_required);
       await refreshAll();
+      if (validTabs.includes(hashTab)) switchTab(hashTab);
     } catch {
       showLogin();
     }
