@@ -6,17 +6,17 @@
 <title>SNMP Operations &amp; Trap Center</title>
 <style>
   :root {
-    --bg: #0f172a;
-    --surface: #1e293b;
-    --surface-2: #0b1220;
-    --border: #334155;
-    --text: #e2e8f0;
-    --muted: #94a3b8;
-    --accent: #38bdf8;
-    --accent-2: #0284c7;
-    --ok: #22c55e;
-    --warn: #f59e0b;
-    --bad: #ef4444;
+    --bg: #16191f;
+    --surface: #1e222a;
+    --surface-2: #191c23;
+    --border: #2c323d;
+    --text: #cbd2dc;
+    --muted: #8b94a3;
+    --accent: #7aa2c7;
+    --accent-2: #4f759b;
+    --ok: #6ba382;
+    --warn: #c49b57;
+    --bad: #c47676;
     --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   }
   * { box-sizing: border-box; }
@@ -158,8 +158,8 @@
   }
   button.btn:hover { border-color: var(--accent); }
   button.btn.primary { background: var(--accent-2); border-color: var(--accent-2); color: #fff; font-weight: 500; }
-  button.btn.primary:hover { background: var(--accent); border-color: var(--accent); color: #0f172a; }
-  button.btn.danger { border-color: #7f1d1d; color: #fca5a5; }
+  button.btn.primary:hover { background: var(--accent); border-color: var(--accent); color: #16191f; }
+  button.btn.danger { border-color: #5c3737; color: #d69d9d; }
   button.btn.sm { padding: 4px 8px; font-size: 12px; }
 
   /* Pills & notices */
@@ -172,9 +172,9 @@
     border: 1px solid var(--border);
     background: var(--surface-2);
   }
-  .pill.ok { color: #86efac; border-color: #166534; background: rgba(34, 197, 94, 0.12); }
-  .pill.bad { color: #fca5a5; border-color: #991b1b; background: rgba(239, 68, 68, 0.12); }
-  .pill.warn { color: #fde68a; border-color: #92400e; background: rgba(245, 158, 11, 0.12); }
+  .pill.ok { color: #9fc4ad; border-color: #355442; background: rgba(107, 163, 130, 0.12); }
+  .pill.bad { color: #d69d9d; border-color: #5c3737; background: rgba(196, 118, 118, 0.12); }
+  .pill.warn { color: #d6ba89; border-color: #5c4a2d; background: rgba(196, 155, 87, 0.12); }
 
   .notice {
     padding: 10px 12px;
@@ -184,9 +184,9 @@
     border: 1px solid var(--border);
     background: var(--surface-2);
   }
-  .notice.ok { border-color: #166534; color: #86efac; }
-  .notice.bad { border-color: #991b1b; color: #fca5a5; }
-  .notice.warn { border-color: #92400e; color: #fde68a; }
+  .notice.ok { border-color: #355442; color: #9fc4ad; }
+  .notice.bad { border-color: #5c3737; color: #d69d9d; }
+  .notice.warn { border-color: #5c4a2d; color: #d6ba89; }
 
   /* Tables */
   .table-wrap { overflow-x: auto; }
