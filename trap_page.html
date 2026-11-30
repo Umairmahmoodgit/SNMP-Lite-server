@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SNMP Operations &amp; Trap Center</title>
 <style>
-  :root {
+  :root, [data-theme="slate"] {
     --bg: #16191f;
     --surface: #1e222a;
     --surface-2: #191c23;
@@ -18,6 +18,45 @@
     --warn: #c49b57;
     --bad: #c47676;
     --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+  [data-theme="nordic"] {
+    --bg: #1b222c;
+    --surface: #232b37;
+    --surface-2: #1e2530;
+    --border: #334052;
+    --text: #d4dce6;
+    --muted: #93a3b8;
+    --accent: #81b2d6;
+    --accent-2: #5485ab;
+    --ok: #78b396;
+    --warn: #cfb06b;
+    --bad: #cf7d7d;
+  }
+  [data-theme="emerald"] {
+    --bg: #121a17;
+    --surface: #192420;
+    --surface-2: #141d19;
+    --border: #273831;
+    --text: #c9d6cf;
+    --muted: #85998f;
+    --accent: #6eb594;
+    --accent-2: #478568;
+    --ok: #6eb594;
+    --warn: #c7a663;
+    --bad: #c77979;
+  }
+  [data-theme="daylight"] {
+    --bg: #f1f4f8;
+    --surface: #ffffff;
+    --surface-2: #f8fafc;
+    --border: #dce2ea;
+    --text: #1e293b;
+    --muted: #64748b;
+    --accent: #2563eb;
+    --accent-2: #1d4ed8;
+    --ok: #15803d;
+    --warn: #b45309;
+    --bad: #b91c1c;
   }
   * { box-sizing: border-box; }
   body {
@@ -226,6 +265,72 @@
     border-bottom: 1px solid var(--border);
     font-size: 13px;
   }
+
+  /* Animations & Guide visuals */
+  @keyframes pulseRing {
+    0% { transform: scale(0.9); opacity: 0.75; }
+    70% { transform: scale(1.45); opacity: 0; }
+    100% { transform: scale(1.45); opacity: 0; }
+  }
+  @keyframes dashFlow {
+    to { stroke-dashoffset: -24; }
+  }
+  @keyframes floatSlow {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-3px); }
+  }
+  .logo-wrap {
+    position: relative;
+    width: 34px;
+    height: 34px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .logo-pulse {
+    position: absolute;
+    inset: 2px;
+    border-radius: 50%;
+    border: 2px solid var(--accent);
+    animation: pulseRing 2.6s ease-out infinite;
+    pointer-events: none;
+  }
+  .flow-line {
+    stroke-dasharray: 6 6;
+    animation: dashFlow 1.4s linear infinite;
+  }
+  .hero-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 18px;
+    margin-bottom: 16px;
+    flex-wrap: wrap;
+  }
+  .hero-graphic {
+    animation: floatSlow 4s ease-in-out infinite;
+    max-width: 280px;
+    width: 100%;
+  }
+  .guide-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: 16px;
+  }
+  .guide-art {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+    margin: 10px 0 12px;
+    text-align: center;
+  }
+  .guide-art svg { max-width: 100%; height: auto; }
 </style>
 </head>
 <body>
@@ -233,7 +338,21 @@
 <!-- Login View -->
 <div id="login-view" class="login-wrap hidden">
   <form id="login-form" class="login-card">
-    <h1>SNMP Operations Center</h1>
+    <div class="row" style="margin-bottom:10px;">
+      <div class="logo-wrap">
+        <span class="logo-pulse"></span>
+        <svg width="30" height="30" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+          <rect x="2" y="2" width="32" height="32" rx="9" fill="var(--surface-2)" stroke="var(--accent)" stroke-width="1.8"/>
+          <circle cx="18" cy="18" r="4" fill="var(--accent)"/>
+          <circle cx="10" cy="11" r="2.5" fill="var(--ok)"/>
+          <circle cx="26" cy="11" r="2.5" fill="var(--ok)"/>
+          <circle cx="10" cy="25" r="2.5" fill="var(--warn)"/>
+          <circle cx="26" cy="25" r="2.5" fill="var(--accent)"/>
+          <path d="M12 12.5L15.5 15.5M24 12.5L20.5 15.5M12 23.5L15.5 20.5M24 23.5L20.5 20.5" stroke="var(--accent)" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <h1 style="margin:0;">SNMP Lite Server</h1>
+    </div>
     <p>Sign in with your administrator account to manage devices, MIBs, and traps.</p>
     <div style="margin-bottom:12px;">
       <label for="login-user">Username</label>
@@ -252,10 +371,31 @@
 <div id="app-view" class="hidden">
   <header>
     <div class="brand">
-      <h1>SNMP Operations &amp; Trap Center</h1>
+      <div class="logo-wrap">
+        <span class="logo-pulse"></span>
+        <svg width="32" height="32" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+          <rect x="2" y="2" width="32" height="32" rx="9" fill="var(--surface-2)" stroke="var(--accent)" stroke-width="1.8"/>
+          <circle cx="18" cy="18" r="4" fill="var(--accent)"/>
+          <circle cx="10" cy="11" r="2.5" fill="var(--ok)"/>
+          <circle cx="26" cy="11" r="2.5" fill="var(--ok)"/>
+          <circle cx="10" cy="25" r="2.5" fill="var(--warn)"/>
+          <circle cx="26" cy="25" r="2.5" fill="var(--accent)"/>
+          <path d="M12 12.5L15.5 15.5M24 12.5L20.5 15.5M12 23.5L15.5 20.5M24 23.5L20.5 20.5" stroke="var(--accent)" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div>
+        <h1>SNMP Lite Server</h1>
+        <div class="muted">Operations &amp; Trap Center</div>
+      </div>
       <span id="hdr-vendor" class="pill">Vendor MIB: Loading...</span>
     </div>
     <div class="header-right">
+      <select id="theme-select" title="Choose UI Theme" style="width:auto; padding:5px 8px; font-size:12px;">
+        <option value="slate">Theme: Midnight Slate</option>
+        <option value="nordic">Theme: Nordic Frost</option>
+        <option value="emerald">Theme: Emerald Ops</option>
+        <option value="daylight">Theme: Daylight Clean</option>
+      </select>
       <button class="btn primary sm" id="btn-open-wizard">+ Setup Wizard</button>
       <button class="btn sm" id="btn-refresh-all">Refresh</button>
       <button class="btn sm" id="btn-open-account">Account</button>
@@ -271,12 +411,31 @@
     <button data-tab="inspector">Device Inspector</button>
     <button data-tab="wizard">Setup Wizard</button>
     <button data-tab="mib">MIB Guide</button>
+    <button data-tab="howto">How-To Guide</button>
     <button data-tab="account">Account</button>
   </nav>
 
   <main>
     <!-- TAB: INFRA -->
     <section id="tab-infra" class="tab-panel">
+      <div class="hero-banner">
+        <div>
+          <h2 style="margin:0 0 4px; font-size:16px;">Live Infrastructure Telemetry</h2>
+          <div class="muted">Continuous SNMPv2c/v3 polling, interface flap detection, and real-time trap ingestion.</div>
+        </div>
+        <svg class="hero-graphic" viewBox="0 0 280 76" fill="none" aria-hidden="true">
+          <rect x="6" y="20" width="54" height="36" rx="7" fill="var(--surface-2)" stroke="var(--ok)" stroke-width="1.5"/>
+          <text x="33" y="42" text-anchor="middle" fill="var(--text)" font-size="11" font-family="sans-serif">Devices</text>
+          <path d="M62 32 H112" stroke="var(--accent)" stroke-width="2" class="flow-line"/>
+          <path d="M112 44 H62" stroke="var(--ok)" stroke-width="2" class="flow-line"/>
+          <rect x="114" y="14" width="64" height="48" rx="8" fill="var(--surface-2)" stroke="var(--accent)" stroke-width="1.8"/>
+          <text x="146" y="36" text-anchor="middle" fill="var(--accent)" font-size="11" font-weight="600" font-family="sans-serif">SNMP</text>
+          <text x="146" y="50" text-anchor="middle" fill="var(--muted)" font-size="9" font-family="sans-serif">161 / 162</text>
+          <path d="M180 38 H220" stroke="var(--accent)" stroke-width="2" class="flow-line"/>
+          <rect x="222" y="20" width="52" height="36" rx="7" fill="var(--surface-2)" stroke="var(--warn)" stroke-width="1.5"/>
+          <text x="248" y="42" text-anchor="middle" fill="var(--text)" font-size="11" font-family="sans-serif">Alerts</text>
+        </svg>
+      </div>
       <div class="kpis" id="infra-kpis"></div>
       <div class="card">
         <div class="card-header">
@@ -524,6 +683,102 @@
       </div>
     </section>
 
+    <!-- TAB: HOW-TO GUIDE -->
+    <section id="tab-howto" class="tab-panel hidden">
+      <div class="guide-grid">
+        <div class="card">
+          <h2>1. How SNMP Lite Server Works</h2>
+          <div class="guide-art">
+            <svg viewBox="0 0 360 130" fill="none">
+              <rect x="10" y="20" width="82" height="90" rx="8" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5"/>
+              <text x="51" y="46" text-anchor="middle" fill="var(--text)" font-size="11" font-weight="600">Network</text>
+              <text x="51" y="62" text-anchor="middle" fill="var(--muted)" font-size="10">Routers / IONs</text>
+              <text x="51" y="80" text-anchor="middle" fill="var(--ok)" font-size="10">SNMPv2c / v3</text>
+              <path d="M94 46 H142" stroke="var(--accent)" stroke-width="2" class="flow-line"/>
+              <text x="118" y="39" text-anchor="middle" fill="var(--muted)" font-size="9">Poll 161</text>
+              <path d="M142 84 H94" stroke="var(--warn)" stroke-width="2" class="flow-line"/>
+              <text x="118" y="98" text-anchor="middle" fill="var(--muted)" font-size="9">Trap 162</text>
+              <rect x="144" y="16" width="96" height="98" rx="8" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.8"/>
+              <text x="192" y="42" text-anchor="middle" fill="var(--accent)" font-size="11" font-weight="600">SNMP Server</text>
+              <text x="192" y="60" text-anchor="middle" fill="var(--text)" font-size="10">Poller + Traps</text>
+              <text x="192" y="76" text-anchor="middle" fill="var(--muted)" font-size="9">Vendor MIBs</text>
+              <text x="192" y="92" text-anchor="middle" fill="var(--muted)" font-size="9">SQLite Store</text>
+              <path d="M242 65 H276" stroke="var(--ok)" stroke-width="2" class="flow-line"/>
+              <rect x="278" y="30" width="72" height="70" rx="8" fill="var(--surface)" stroke="var(--ok)" stroke-width="1.5"/>
+              <text x="314" y="60" text-anchor="middle" fill="var(--text)" font-size="11" font-weight="600">Web UI</text>
+              <text x="314" y="76" text-anchor="middle" fill="var(--muted)" font-size="9">HTTPS :8081</text>
+            </svg>
+          </div>
+          <p class="muted">The server polls devices on UDP 161 on your configured schedule and listens for incoming traps on UDP 162, decoding OIDs using your active vendor MIBs.</p>
+        </div>
+
+        <div class="card">
+          <h2>2. Quick Start: 3-Step Setup Wizard</h2>
+          <div class="guide-art">
+            <svg viewBox="0 0 360 130" fill="none">
+              <rect x="10" y="28" width="98" height="74" rx="8" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5"/>
+              <text x="59" y="52" text-anchor="middle" fill="var(--accent)" font-size="11" font-weight="600">Step 1: MIBs</text>
+              <text x="59" y="70" text-anchor="middle" fill="var(--text)" font-size="10">Upload .mib / .zip</text>
+              <text x="59" y="86" text-anchor="middle" fill="var(--muted)" font-size="9">Lock active vendor</text>
+              <path d="M110 65 H130" stroke="var(--muted)" stroke-width="2"/>
+              <rect x="132" y="28" width="98" height="74" rx="8" fill="var(--surface)" stroke="var(--warn)" stroke-width="1.5"/>
+              <text x="181" y="52" text-anchor="middle" fill="var(--warn)" font-size="11" font-weight="600">Step 2: SNMP</text>
+              <text x="181" y="70" text-anchor="middle" fill="var(--text)" font-size="10">Global v2c / v3</text>
+              <text x="181" y="86" text-anchor="middle" fill="var(--muted)" font-size="9">or per-device</text>
+              <path d="M232 65 H252" stroke="var(--muted)" stroke-width="2"/>
+              <rect x="254" y="28" width="96" height="74" rx="8" fill="var(--surface)" stroke="var(--ok)" stroke-width="1.5"/>
+              <text x="302" y="52" text-anchor="middle" fill="var(--ok)" font-size="11" font-weight="600">Step 3: Device</text>
+              <text x="302" y="70" text-anchor="middle" fill="var(--text)" font-size="10">Run Tshoot</text>
+              <text x="302" y="86" text-anchor="middle" fill="var(--muted)" font-size="9">Save &amp; Poll</text>
+            </svg>
+          </div>
+          <p class="muted">Open <strong>+ Setup Wizard</strong> in the top bar. Upload your vendor MIB, save global SNMP defaults, then test and add each device.</p>
+        </div>
+
+        <div class="card">
+          <h2>3. Troubleshooting Flow</h2>
+          <div class="guide-art">
+            <svg viewBox="0 0 360 130" fill="none">
+              <rect x="12" y="42" width="72" height="46" rx="7" fill="var(--surface)" stroke="var(--ok)" stroke-width="1.5"/>
+              <text x="48" y="64" text-anchor="middle" fill="var(--text)" font-size="10" font-weight="600">ICMP Ping</text>
+              <text x="48" y="78" text-anchor="middle" fill="var(--muted)" font-size="9">Reachable?</text>
+              <path d="M86 65 H104" stroke="var(--ok)" stroke-width="2"/>
+              <rect x="106" y="42" width="76" height="46" rx="7" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5"/>
+              <text x="144" y="64" text-anchor="middle" fill="var(--text)" font-size="10" font-weight="600">UDP / 161</text>
+              <text x="144" y="78" text-anchor="middle" fill="var(--muted)" font-size="9">Port open?</text>
+              <path d="M184 65 H202" stroke="var(--accent)" stroke-width="2"/>
+              <rect x="204" y="42" width="76" height="46" rx="7" fill="var(--surface)" stroke="var(--warn)" stroke-width="1.5"/>
+              <text x="242" y="64" text-anchor="middle" fill="var(--text)" font-size="10" font-weight="600">SNMP Auth</text>
+              <text x="242" y="78" text-anchor="middle" fill="var(--muted)" font-size="9">v2c / v3 OK?</text>
+              <path d="M282 65 H300" stroke="var(--ok)" stroke-width="2"/>
+              <rect x="302" y="42" width="48" height="46" rx="7" fill="var(--surface)" stroke="var(--ok)" stroke-width="1.8"/>
+              <text x="326" y="69" text-anchor="middle" fill="var(--ok)" font-size="11" font-weight="700">PASS</text>
+            </svg>
+          </div>
+          <p class="muted">Use <strong>Run Troubleshoot</strong> in Wizard Step 3 to isolate network reachability vs. firewall UDP blocks vs. SNMP community/USM mismatches.</p>
+        </div>
+
+        <div class="card">
+          <h2>4. SNMPv3 Traps &amp; Engine IDs</h2>
+          <div class="guide-art">
+            <svg viewBox="0 0 360 130" fill="none">
+              <rect x="16" y="24" width="130" height="82" rx="8" fill="var(--surface)" stroke="var(--warn)" stroke-width="1.5"/>
+              <text x="81" y="48" text-anchor="middle" fill="var(--warn)" font-size="11" font-weight="600">Device Trap Sender</text>
+              <text x="81" y="66" text-anchor="middle" fill="var(--text)" font-size="10">User + Security Level</text>
+              <text x="81" y="84" text-anchor="middle" fill="var(--muted)" font-size="9">EngineID: 0x8000...</text>
+              <path d="M148 65 H210" stroke="var(--accent)" stroke-width="2" class="flow-line"/>
+              <text x="179" y="57" text-anchor="middle" fill="var(--muted)" font-size="9">Match?</text>
+              <rect x="212" y="24" width="132" height="82" rx="8" fill="var(--surface)" stroke="var(--ok)" stroke-width="1.5"/>
+              <text x="278" y="48" text-anchor="middle" fill="var(--ok)" font-size="11" font-weight="600">trap_v3_users.json</text>
+              <text x="278" y="66" text-anchor="middle" fill="var(--text)" font-size="10">noAuth / authPriv</text>
+              <text x="278" y="84" text-anchor="middle" fill="var(--muted)" font-size="9">Verify in Inspector</text>
+            </svg>
+          </div>
+          <p class="muted">For SNMPv3 traps, ensure the sender's username and security level match <span class="mono">trap_v3_users.json</span>. Check the <strong>Device Inspector</strong> tab to compare polling vs. trap Engine IDs.</p>
+        </div>
+      </div>
+    </section>
+
     <!-- TAB: ACCOUNT -->
     <section id="tab-account" class="tab-panel hidden">
       <div class="card" style="max-width:480px;">
@@ -563,6 +818,16 @@
   let dashboardData = null;
   let mibEntries = [];
   let currentTab = "infra";
+
+  function applyTheme(name) {
+    const valid = ["slate", "nordic", "emerald", "daylight"];
+    const theme = valid.includes(name) ? name : "slate";
+    document.documentElement.setAttribute("data-theme", theme);
+    if ($("theme-select")) $("theme-select").value = theme;
+    try { localStorage.setItem("snmp_theme", theme); } catch {}
+  }
+  applyTheme((() => { try { return localStorage.getItem("snmp_theme") || "slate"; } catch { return "slate"; } })());
+  $("theme-select").addEventListener("change", (e) => applyTheme(e.target.value));
 
   async function api(url, options = {}) {
     const res = await fetch(url, { cache: "no-store", ...options });
